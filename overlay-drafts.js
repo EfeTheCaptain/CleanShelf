@@ -75,18 +75,23 @@
     CS.state.draftTimer = setTimeout(persistDraft, delay);
   }
 
-  function flushDraft() {
+  /** @returns {Promise<void>} */
+  async function flushDraft() {
     if (CS.state.draftTimer == null) return;
     clearTimeout(CS.state.draftTimer);
     CS.state.draftTimer = null;
     if (CS.state.editingSnippetId) return;
 
     const draft = currentDraft();
-    if (isDraftEmpty(draft)) {
-      chrome.storage.local.remove(CS.constants.DRAFT_KEY).catch(() => {});
-      return;
+    try {
+      if (isDraftEmpty(draft)) {
+        await CS.storage.removeDraft();
+      } else {
+        await CS.storage.setDraft(draft);
+      }
+    } catch (_) {
+      setDraftState('error');
     }
-    chrome.storage.local.set({ [CS.constants.DRAFT_KEY]: draft }).catch(() => {});
   }
 
   /** @returns {Promise<void>} */

@@ -1,3 +1,4 @@
+// GENERATED from styles/*.css by build.js — do not edit.
 (() => {
   'use strict';
   const CS = globalThis.CleanShelf;
@@ -657,6 +658,11 @@
 .cs-item:hover { background: var(--cs-bg-elevated); border-color: var(--cs-border-hover); }
 .cs-item:active { transform: scale(0.995); }
 .cs-item:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 1px; }
+.cs-item.cs-editing {
+  border-color: var(--cs-accent);
+  outline: 2px solid var(--cs-accent);
+  outline-offset: 1px;
+}
 
 .cs-item-title {
   margin: 0 0 4px;
@@ -811,7 +817,7 @@
 .cs-tips-panel {
   position: fixed;
   z-index: 100;
-  width: 340px;
+  width: min(340px, calc(100vw - 32px));
   max-height: 60vh;
   overflow-y: auto;
   padding: 16px;
@@ -843,17 +849,20 @@
   gap: 10px;
 }
 
+/* F3A: each tip is one flowing paragraph; the bullet is out-of-flow so inline
+   runs and <strong> segments wrap as text, never as gap-separated flex items. */
 .cs-tip {
+  position: relative;
+  padding-left: 14px;
   font-size: var(--cs-fs-sm);
   color: var(--cs-text-muted);
   line-height: 1.4;
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
 }
 
 .cs-tip::before {
   content: "•";
+  position: absolute;
+  left: 0;
   color: var(--cs-accent);
   font-weight: bold;
 }
@@ -865,7 +874,7 @@
 .cs-tip.cs-tip-warning {
   color: var(--cs-text);
   background: rgba(239, 68, 68, 0.1);
-  padding: 8px;
+  padding: 8px 8px 8px 28px;
   border-radius: 6px;
   border: 1px solid rgba(239, 68, 68, 0.2);
 }

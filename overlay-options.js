@@ -190,6 +190,18 @@
     // Draft Save Rate (right column - own island rectangle)
     colRight.appendChild(radioGroups.draftRate.group);
 
+    // Tips section (right column)
+    const tipsGroup = el('div', 'cs-options-group');
+    const tipsLabel = el('label', 'cs-label', 'Tips');
+    tipsLabel.setAttribute('data-i18n', 'tip_title');
+    tipsGroup.appendChild(tipsLabel);
+    const allTipsBtn = el('button', 'cs-btn cs-option-action', 'All tips');
+    allTipsBtn.type = 'button';
+    allTipsBtn.setAttribute('data-i18n', 'btn_all_tips');
+    allTipsBtn.setAttribute('data-role', 'all-tips');
+    tipsGroup.appendChild(allTipsBtn);
+    colRight.appendChild(tipsGroup);
+
     body.appendChild(colLeft);
     body.appendChild(colRight);
     view.appendChild(body);

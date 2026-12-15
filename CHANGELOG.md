@@ -400,6 +400,81 @@
 
 - Fixed click-through: backdrop pointerdown stopPropagation() blocks clicks from leaking to the webpage when overlay is open
 
+## v1.2.27
+
+Post-final-test fixes (slice 3E, Feature F3), from the user's combined browser test of v1.2.26:
+
+- Tips popups: each tip now renders as one flowing paragraph (the bullet is out-of-flow) and the panel can no longer exceed the window width — tip text was previously shattered into side-by-side fragments by a flex layout.
+- Clicking outside an open tips popup now closes it. ESC behaviour is unchanged; clicks inside the panel and on the `? Tips` trigger are unaffected.
+- Snippet right-click menu gains **Move to folder…**, listing Back, Unfiled and every folder inside the same menu box. It shares one move implementation with folder drag-drop (`CS.snippetsFolders.moveSnippetToFolder`), so both paths persist identically. A teaching tip was added to the main tips list.
+- The subfolder delete prompt now adds "Tip: double-click a subfolder header to rename it." (EN and TR).
+
+Verification: static only — `node build.js --check`, `node --check` on touched scripts, all gates (`gates failed: 0`), and an independent reviewer PASS on F3A–F3D. `overlay-styles.js` / `overlay-bundle.js` regenerated. No browser retest recorded yet: tips layout, outside-click dismissal, the move menu, the delete prompt and folder drag-drop still need user confirmation in the browser before this is called tested.
+
+## v1.2.26
+
+- Internal build change (milestone 3D): `build.js` now also generates checked-in deterministic `overlay-bundle.js` (23 overlay files concatenated in `background.js` injection order; `node build.js --check` verifies both generated files). `background.js` gained source-time `USE_BUNDLE` switch (default `true`) selecting bundle or individual files; no automatic fallback on injection error. Verified statically only (byte reconstruction, determinism, mocked-Chrome selection tests, gates, independent review); bundle/individual browser parity unproven until final combined browser test.
+
+## v1.2.25
+
+- Internal refactor (milestone 3C): extracted static stylesheet into `styles/themes.css`, `layout.css`, `components.css`, and `overrides.css` (verbatim, cascade order preserved). New `build.js` (Node built-ins only) concatenates in fixed order and generates checked-in `overlay-styles.js` (`node build.js`, `node build.js --check`); first-write guard refuses overwrite legacy file unless literal matches CSS sources. Generated output verified byte-identical previous file plus GENERATED header. No intended change; visual/theme parity unproven until final combined browser test.
+
+## v1.2.24
+
+- Internal refactor (slice 3B.4): shrunk `overlay-index.js` 71 → 42 lines now only bootstrap shim: state/UI init, `CS.uiBuild.build(...)` late-bound showMain dispatcher, `CS.uiContext.init()`, `CS.uiEvents.init()`, and async settings/drafts/snippets bootstrap. Removed now-unused destructures and alias block. No intended change. Verified full gate run and independent review; browser smoke deferred final combined test.
+
+## v1.2.23
+
+- Internal refactor (slice 3B.3): extracted main-view listeners, helpers, debug panel, view transitions, lifecycle (close/keyboard/paste/page-exit/backdrop) and Settings tips-button wiring `overlay-index.js` into new inert `overlay-ui-events.js` (`CS.uiEvents.init()`); index passes late-bound showMain dispatcher `CS.uiBuild.build(...)` and calls `CS.uiEvents.init()` once. Public `CS.ui` seams unchanged. No intended change. Verified full gate run and independent review; browser smoke deferred final combined test.
+
+## v1.2.22
+
+- Internal refactor (slice 3B.2): extracted context menu + tips panel `overlay-index.js` into new inert `overlay-ui-context.js` (`CS.uiContext.init()`); index invokes init and restores `tipsPanel`/`contextMenu`/`ctx` via aliases. Public `CS.ui.tips` and `CS.ui.contextMenu` seams unchanged. No intended change. Verified full gate run and independent review; browser smoke deferred final combined test.
+
+## v1.2.21
+
+- Internal refactor (slice 3B.1): extracted overlay construction (host/shadow/DOM/panels/footer/options) from `overlay-index.js` into new inert `overlay-ui-build.js` (`CS.uiBuild.build(showMain)`); index invokes it state/UI init and restores locals via aliases from `CS.ui`/`CS.uiState`. No intended change. Verified full gate run and independent review (incl. stranded-helper sweep); browser smoke deferred final combined test.
+
+## v1.2.20
+
+- Internal refactor (slice 3A.7): replaced `overlay-snippets.js` with `overlay-snippets-index.js` as the public `CS.snippets` API index (same 19 keys, now all invocation-time forwarders; `groupByFolder`/`getUniqueTitle` converted from direct references). Load order unchanged in effect. No intended behavior change. Verified by type check, lint/format checks, exact two-line diff against the deleted file, and independent review; browser smoke deferred to the final combined test.
+
+## v1.2.19
+
+- Internal refactor (slice 3A.6): moved the ten view/render functions from `overlay-snippets.js` into new `overlay-snippets-view.js` (`CS.snippetsView`); `overlay-snippets.js` now holds only typedefs and the public export forwarding table. No intended behavior change. Verified by type check, full gate run, and independent review; browser smoke deferred to the final combined test.
+
+## v1.2.18
+
+- Refactor 3A.5: moved edit operations (load into boxes, cancel, unsaved-change check, delete with Undo) into `overlay-snippets-edit.js` as `CS.snippetsEdit`; behavior unchanged, F1 highlight intact. Static checks + review passed; browser test deferred to the final batch test.
+
+## v1.2.17
+
+- Feature F2: tips now follow the page (main incl. search / inside folder) via the same bottom ? Tips button, first line pointing to Settings; Settings gained its own small Tips section with a single "All tips" button. Removed the redundant "+ Snippet" quick-add button inside folders (right panel is the way; Subfolder button stays). Static checks + review passed; browser test pending.
+
+## v1.2.16
+
+- Refactor 3A.4: moved ten folder operations (normalize order, folder input state, rename/delete/insert folders + subfolders, left action button, folder context menu) into `overlay-snippets-folders.js` as `CS.snippetsFolders`; behavior unchanged. Static checks + review passed; browser test pending.
+
+## v1.2.15
+
+- Feature F1: left-clicking a snippet now copies it AND loads it into the edit boxes (like Edit, replacing unsaved box text), with an accent highlight on the loaded card while editing. Static checks + review passed; browser test pending.
+
+## v1.2.14
+
+- Refactor 3A.3: moved `load`/`handleSave` into `overlay-snippets-persistence.js` as `CS.snippetsPersistence`; behavior unchanged. Static checks + review passed; browser test pending.
+
+## v1.2.13
+
+- Refactor 3A.2: moved shared runtime state (write queue, edge auto-scroll, moved-item markers, densities) into `overlay-snippets-state.js` as `CS.snippetsState`; behavior unchanged.
+
+## v1.2.12
+
+- Refactor 3A.1: moved six pure helpers into `overlay-snippets-helpers.js` under `CS.snippetsHelpers`; public snippet API and behavior unchanged.
+
+## v1.2.11
+
+- Data safety: save failures now show an error and are logged; drafts flush before the overlay closes; imports over 10MB are refused and mismatched backup versions only warn.
+
 ## v1.2.10
 
 - Fixed: right-click menu items did nothing (Edit, Delete, Rename, Sort, Insert Subfolder). The click-to-close behaviour added in 1.2.9 dismissed the menu the instant the mouse button went down, before the click could register

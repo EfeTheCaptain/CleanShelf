@@ -46,6 +46,11 @@
    * @returns {Promise<void>}
    */
   function importFromFile(file, mode) {
+    if (file.size > 10 * 1024 * 1024) {
+      CS.toast.showToast(CS.i18n.t('err_import_too_large'), 'error');
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = async () => {
       try {
@@ -53,6 +58,10 @@
         const data = JSON.parse(String(reader.result));
         if (!data || !Array.isArray(data.snippets)) {
           throw new Error('invalid file: missing snippets array');
+        }
+
+        if (data.version !== 3) {
+          CS.recordError('import/version', new Error(`expected version 3, got ${data.version}`));
         }
 
         // Normalize snippets, preserving new fields

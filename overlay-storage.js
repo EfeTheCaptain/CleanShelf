@@ -44,11 +44,35 @@
   }
 
   /**
+   * @param {string} where
+   * @param {() => Promise<void>} write
+   * @returns {Promise<void>}
+   */
+  async function writeWithError(where, write) {
+    try {
+      await write();
+    } catch (err) {
+      CS.recordError(where, err);
+      if (
+        CS.i18n &&
+        typeof CS.i18n.t === 'function' &&
+        CS.toast &&
+        typeof CS.toast.showToast === 'function'
+      ) {
+        CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+      }
+      throw err;
+    }
+  }
+
+  /**
    * @param {CleanShelfSnippet[]} list
    * @returns {Promise<void>}
    */
   async function saveSnippets(list) {
-    await chrome.storage.local.set({ [CS.constants.STORAGE_KEY]: list });
+    await writeWithError('storage/snippets', () =>
+      chrome.storage.local.set({ [CS.constants.STORAGE_KEY]: list })
+    );
   }
 
   /**
@@ -108,12 +132,16 @@
    * @returns {Promise<void>}
    */
   async function setDraft(draft) {
-    await chrome.storage.local.set({ [CS.constants.DRAFT_KEY]: draft });
+    await writeWithError('storage/draft/set', () =>
+      chrome.storage.local.set({ [CS.constants.DRAFT_KEY]: draft })
+    );
   }
 
   /** @returns {Promise<void>} */
   async function removeDraft() {
-    await chrome.storage.local.remove(CS.constants.DRAFT_KEY);
+    await writeWithError('storage/draft/remove', () =>
+      chrome.storage.local.remove(CS.constants.DRAFT_KEY)
+    );
   }
 
   /**
@@ -134,7 +162,9 @@
    * @returns {Promise<void>}
    */
   async function saveFolders(folders) {
-    await chrome.storage.local.set({ [CS.constants.FOLDERS_KEY]: folders });
+    await writeWithError('storage/folders', () =>
+      chrome.storage.local.set({ [CS.constants.FOLDERS_KEY]: folders })
+    );
   }
 
   /** @type {CleanShelfStorageModule} */

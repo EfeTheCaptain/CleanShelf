@@ -49,8 +49,11 @@
       menu_sort_newest: 'Sort Newest',
       menu_sort_az: 'Sort A-Z',
       menu_insert_subfolder: 'Insert Subfolder',
+      menu_move_folder: 'Move to folder…',
+      menu_move_root: 'Unfiled',
       btn_debug: 'Debug ▾',
       btn_debug_up: 'Debug ▴',
+      btn_all_tips: 'All tips',
       btn_tips: '? Tips',
       tip_title: 'CleanShelf Tips',
       opt_title: 'Options',
@@ -129,6 +132,7 @@
       err_export: 'Export failed',
       err_import: 'Import failed',
       err_import_read: 'Import read failed',
+      err_import_too_large: 'Import too large (>10MB). Use smaller file.',
       err_folder_exists: 'Folder already exists',
       prompt_new_folder: 'New folder name:',
       prompt_new_subfolder: 'New subfolder name:',
@@ -145,7 +149,7 @@
       confirm_duplicate:
         'A snippet titled "{title}" already exists in this folder.\n\nClick OK to REPLACE it.\nClick Cancel to ADD AS NEW.',
       confirm_delete_subfolder:
-        'Delete subfolder "{name}"? Snippets inside will be moved to the main folder.',
+        'Delete subfolder "{name}"? Snippets inside will be moved to the main folder.\n\nTip: double-click a subfolder header to rename it.',
       confirm_import_merge:
         'Merge {count} items from file into your {current} items? Existing items with the same ID will be overwritten.',
       confirm_import_replace: 'Replace {current} item(s) with {count} from file?',
@@ -157,12 +161,17 @@
       tip_drag: 'Drag & drop snippets onto folders to move them.',
       tip_reorder:
         'Drag & drop snippets inside a folder to <strong>manually reorder them</strong>.',
-      tip_plus: 'Use the <strong>+ Snippet</strong> button inside a folder to quickly add.',
       tip_subfolder:
         'Right-click a folder and select <strong>Insert Subfolder</strong> to group snippets.',
       tip_rename:
         '<strong>Double-click a Subfolder header</strong> to rename it. Right-click deletes it.',
       tip_drag_sub: 'Drag & drop snippets onto a <strong>Subfolder</strong> to group them.',
+      tip_all_settings: 'More tips: Settings → All tips.',
+      tip_search: 'Search matches title, content, folder and subfolder names.',
+      tip_folder_form:
+        'Type a title and content in the right panel and press Save to create a snippet in this folder.',
+      tip_move:
+        'Right-click a snippet and select <strong>Move to folder</strong> to move it elsewhere.',
       footer_backup: 'Click Gear icon to backup and export your data.',
     },
     tr: {
@@ -199,8 +208,11 @@
       menu_sort_newest: 'En Yeniye Göre Sırala',
       menu_sort_az: "A-Z'ye Göre Sırala",
       menu_insert_subfolder: 'Alt Klasör Ekle',
+      menu_move_folder: 'Başka Klasöre Taşı…',
+      menu_move_root: 'Klasörsüz',
       btn_debug: 'Hata Ayıklama ▾',
       btn_debug_up: 'Hata Ayıklama ▴',
+      btn_all_tips: 'Tüm ipuçları',
       btn_tips: '? İpuçları',
       tip_title: 'CleanShelf İpuçları',
       opt_title: 'Ayarlar',
@@ -279,6 +291,7 @@
       err_export: 'Dışa aktarma başarısız',
       err_import: 'İçe aktarma başarısız',
       err_import_read: 'İçe aktarma okuması başarısız',
+      err_import_too_large: 'İçe aktarma çok büyük (>10MB). Daha küçük bir dosya kullanın.',
       err_folder_exists: 'Klasör zaten var',
       prompt_new_folder: 'Yeni klasör adı:',
       prompt_new_subfolder: 'Yeni alt klasör adı:',
@@ -295,7 +308,7 @@
       confirm_duplicate:
         '"{title}" başlıklı bir parçacık bu klasörde zaten var.\n\nDeğiştirmek için Tamam\'a, yeni olarak eklemek için İptal\'e tıklayın.',
       confirm_delete_subfolder:
-        '"{name}" alt klasörü silinsin mi? İçindeki parçacıklar ana klasöre taşınacak.',
+        '"{name}" alt klasörü silinsin mi? İçindeki parçacıklar ana klasöre taşınacak.\n\nİpucu: yeniden adlandırmak için alt klasör başlığına çift tıklayın.',
       confirm_import_merge:
         'Dosyadaki {count} öğe mevcut {current} öğeyle birleştirilsin mi? Aynı kimliğe sahip mevcut öğelerin üzerine yazılacak.',
       confirm_import_replace: 'Mevcut {current} öğe, dosyadaki {count} öğeyle değiştirilsin mi?',
@@ -307,14 +320,18 @@
       tip_copy: 'Panonuza kopyalamak için herhangi bir parçacığa tıklayın.',
       tip_drag: 'Taşımak için parçacıkları sürükleyip klasörlere bırakın.',
       tip_reorder: 'Manuel sıralamak için klasör içindeki parçacıkları sürükleyip bırakın.',
-      tip_plus:
-        'Hızlıca eklemek için klasör içindeki <strong>+ Parçacık</strong> düğmesini kullanın.',
       tip_subfolder:
         "Gruplamak için bir klasöre sağ tıklayın ve <strong>Alt Klasör Ekle</strong>'yi seçin.",
       tip_rename:
         'Yeniden adlandırmak için <strong>Alt Klasör başlığına çift tıklayın</strong>. Sağ tık siler.',
       tip_drag_sub:
         "Gruplamak için parçacıkları bir <strong>Alt Klasör'e</strong> sürükleyip bırakın.",
+      tip_all_settings: 'Daha fazla ipucu: Ayarlar → Tüm ipuçları.',
+      tip_search: 'Arama başlık, içerik, klasör ve alt klasör adlarını eşleştirir.',
+      tip_folder_form:
+        "Sağ panelde başlık ve içerik girin ve klasörde parçacık oluşturmak için Kaydet'e basın.",
+      tip_move:
+        'Başka yere taşımak için bir parçacığa sağ tıklayın ve <strong>Başka Klasöre Taşı</strong> seçin.',
       footer_backup: 'Yedeklemek ve dışa aktarmak için Dişli simgesine tıklayın.',
     },
   };

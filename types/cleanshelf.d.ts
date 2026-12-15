@@ -10,6 +10,16 @@ interface CleanShelfNamespace {
   state: CleanShelfState;
   ui: CleanShelfUI;
   snippets: CleanShelfSnippetsModule;
+  snippetsState?: CleanShelfSnippetsState;
+  snippetsPersistence?: CleanShelfSnippetsPersistence;
+  snippetsHelpers?: CleanShelfSnippetsHelpers;
+  snippetsFolders?: CleanShelfSnippetsFolders;
+  snippetsEdit?: CleanShelfSnippetsEdit;
+  snippetsView?: CleanShelfSnippetsView;
+  uiState?: CleanShelfUIState;
+  uiBuild?: CleanShelfUIBuild;
+  uiContext?: CleanShelfUIContext;
+  uiEvents?: CleanShelfUIEvents;
   storage: CleanShelfStorageModule;
   options: CleanShelfOptionsModule;
   drafts: CleanShelfDraftsModule;
@@ -37,18 +47,18 @@ interface CleanShelfConstants {
 }
 
 interface CleanShelfSettings {
-  layout: "grid" | "list";
-  theme: "dark" | "light" | "dracula" | "nord" | "sepia" | "dark-sepia";
-  contrast: "normal" | "high";
-  fontSize: "sm" | "md" | "lg";
-  draftRate: "fast" | "relaxed";
-  language: "en" | "tr";
+  layout: 'grid' | 'list';
+  theme: 'dark' | 'light' | 'dracula' | 'nord' | 'sepia' | 'dark-sepia';
+  contrast: 'normal' | 'high';
+  fontSize: 'sm' | 'md' | 'lg';
+  draftRate: 'fast' | 'relaxed';
+  language: 'en' | 'tr';
   density: 'expanded' | 'compact' | 'minimum';
   sortMode: 'newest' | 'title' | 'manual';
 }
 
 interface CleanShelfState {
-  view: "main" | "options";
+  view: 'main' | 'options';
   settings: CleanShelfSettings;
   drilledFolder: string | null;
   lastError: string | null;
@@ -60,7 +70,7 @@ interface CleanShelfState {
   draftTimer: ReturnType<typeof setTimeout> | null;
   editingSnippetId: string | null;
   originalEditData: CleanShelfSnippet | null;
-  sortMode: "newest" | "title" | "manual";
+  sortMode: 'newest' | 'title' | 'manual';
   draggingSnippetId: string | null;
   searchQuery: string;
 }
@@ -70,11 +80,17 @@ interface CleanShelfSnippet {
   title: string;
   folder: string;
   content: string;
-  type?: "subfolder";
+  type?: 'subfolder';
   subfolder?: string;
   sortOrder?: number;
   createdAt: number;
   updatedAt?: number;
+}
+
+interface CleanShelfTipsUI {
+  toggle: (anchor: HTMLElement) => void;
+  showAll: (anchor: HTMLElement) => void;
+  hide: () => void;
 }
 
 interface CleanShelfUI {
@@ -103,13 +119,19 @@ interface CleanShelfUI {
   contextMenu: CleanShelfContextMenu;
   options: { view: HTMLDivElement; backBtn: HTMLButtonElement; fileInput: HTMLInputElement } | null;
   debug: CleanShelfDebugUI | null;
+  tips?: CleanShelfTipsUI;
   focusPrimary: () => void;
 }
 
 interface CleanShelfContextMenu {
-  targetType: "snippet" | "folder" | null;
+  targetType: 'snippet' | 'folder' | null;
   targetData: CleanShelfSnippet | string | null;
-  show: (type: "snippet" | "folder", data: CleanShelfSnippet | string, x: number, y: number) => void;
+  show: (
+    type: 'snippet' | 'folder',
+    data: CleanShelfSnippet | string,
+    x: number,
+    y: number
+  ) => void;
   hide: () => void;
 }
 
@@ -118,6 +140,78 @@ interface CleanShelfDebugUI {
   lastErrorEl: HTMLSpanElement;
   runBtn: HTMLButtonElement;
   stepsEl: HTMLUListElement;
+}
+
+interface CleanShelfSnippetsState {
+  enqueueWrite: (fn: () => Promise<unknown> | unknown) => Promise<unknown>;
+  startEdgeScroll: (clientY: number) => void;
+  stopEdgeScroll: () => void;
+  currentDensity: () => 'expanded' | 'compact' | 'minimum';
+  DENSITIES: string[];
+  getMovedSnippetId: () => string | null;
+  setMovedSnippetId: (id: string | null) => void;
+  getMovedSubfolderId: () => string | null;
+  setMovedSubfolderId: (id: string | null) => void;
+}
+
+interface CleanShelfSnippetsPersistence {
+  load: () => Promise<CleanShelfSnippet[] | null>;
+  handleSave: () => Promise<boolean>;
+}
+
+interface CleanShelfSnippetsFolders {
+  normalizeSubfolderOrder: (snippets: CleanShelfSnippet[], folder: string) => void;
+  updateFolderInputState: () => void;
+  startRenameFolder: (oldName: string) => void;
+  renameFolder: (oldName: string, newName: string) => Promise<void>;
+  deleteFolder: (folderName: string) => Promise<void>;
+  insertSubfolder: (folderName: string) => Promise<void>;
+  updateLeftActionBtn: () => void;
+  createNewFolder: () => Promise<void>;
+  bindFolderContextMenu: (element: HTMLElement, folderName: string) => void;
+  moveSnippetToFolder: (snippetId: string, targetFolderName: string) => Promise<void>;
+}
+
+interface CleanShelfSnippetsEdit {
+  hasEditChanges: () => boolean;
+  startEdit: (snippet: CleanShelfSnippet) => void;
+  cancelEdit: () => void;
+  deleteSnippet: (id: string) => Promise<void>;
+}
+
+interface CleanShelfSnippetsView {
+  timeAgo: (ts?: number) => string;
+  renameSubfolder: (subfolder: CleanShelfSnippet, newName: string) => Promise<void>;
+  deleteSubfolder: (subfolder: CleanShelfSnippet) => Promise<void>;
+  buildSubfolderHeader: (subfolder: CleanShelfSnippet) => HTMLDivElement;
+  buildSnippetCard: (snippet: CleanShelfSnippet) => HTMLDivElement;
+  bindFolderDragDrop: (element: HTMLElement, folderName: string) => void;
+  renderFolderList: (snippets: CleanShelfSnippet[]) => void;
+  renderListView: () => void;
+  renderSnippets: () => void;
+  renderGridView: () => void;
+}
+
+interface CleanShelfUIState {
+  searchInput: HTMLInputElement;
+  btnTips: HTMLButtonElement;
+  savedOverflow: { doc: string; body: string };
+  tipsPanel?: HTMLDivElement;
+  contextMenuEl?: HTMLDivElement;
+  ac?: AbortController;
+  showMain?: () => void;
+}
+
+interface CleanShelfUIBuild {
+  build(showMain: () => void): void;
+}
+
+interface CleanShelfUIContext {
+  init(): void;
+}
+
+interface CleanShelfUIEvents {
+  init(): void;
 }
 
 interface CleanShelfSnippetsModule {
@@ -139,6 +233,15 @@ interface CleanShelfSnippetsModule {
   createNewFolder: () => Promise<void>;
   insertSubfolder: (folderName: string) => Promise<void>;
   updateLeftActionBtn: () => void;
+  getUniqueTitle: (baseTitle: string, folder: string, snippets: CleanShelfSnippet[]) => string;
+}
+
+interface CleanShelfSnippetsHelpers {
+  getFilteredSnippets: () => CleanShelfSnippet[];
+  isSearchActive: () => boolean;
+  queryOverlay: (selector: string) => NodeListOf<Element>;
+  orderedSubfolders: (snippets: CleanShelfSnippet[], folder: string) => CleanShelfSnippet[];
+  groupByFolder: (snippets: CleanShelfSnippet[]) => CleanShelfFolderGroup[];
   getUniqueTitle: (baseTitle: string, folder: string, snippets: CleanShelfSnippet[]) => string;
 }
 
@@ -169,24 +272,28 @@ interface CleanShelfDraft {
 }
 
 interface CleanShelfOptionsModule {
-  buildOptionsView: (onBack: () => void) => { view: HTMLDivElement; backBtn: HTMLButtonElement; fileInput: HTMLInputElement };
+  buildOptionsView: (onBack: () => void) => {
+    view: HTMLDivElement;
+    backBtn: HTMLButtonElement;
+    fileInput: HTMLInputElement;
+  };
   syncOptionRadios: () => void;
   applySettingsToDom: () => void;
-  setLayout: (layout: "grid" | "list") => void;
-  setTheme: (theme: CleanShelfSettings["theme"]) => void;
-  setContrast: (contrast: "normal" | "high") => void;
-  setFontSize: (size: "sm" | "md" | "lg") => void;
-  setDraftRate: (rate: "fast" | "relaxed") => void;
-  setLanguage: (lang: "en" | "tr") => void;
+  setLayout: (layout: 'grid' | 'list') => void;
+  setTheme: (theme: CleanShelfSettings['theme']) => void;
+  setContrast: (contrast: 'normal' | 'high') => void;
+  setFontSize: (size: 'sm' | 'md' | 'lg') => void;
+  setDraftRate: (rate: 'fast' | 'relaxed') => void;
+  setLanguage: (lang: 'en' | 'tr') => void;
 }
 
 interface CleanShelfDraftsModule {
-  setDraftState: (state: "idle" | "dirty" | "saved" | "error") => void;
+  setDraftState: (state: 'idle' | 'dirty' | 'saved' | 'error') => void;
   currentDraft: () => CleanShelfDraft;
   isDraftEmpty: (draft: CleanShelfDraft) => boolean;
   persistDraft: () => Promise<void>;
   scheduleDraft: () => void;
-  flushDraft: () => void;
+  flushDraft: () => Promise<void>;
   loadDraft: () => Promise<void>;
   clearDraft: () => Promise<void>;
 }
@@ -197,7 +304,12 @@ interface CleanShelfClipboardModule {
 }
 
 interface CleanShelfToastModule {
-  showToast: (message: string, variant?: "success" | "error", actionLabel?: string, onAction?: () => void) => void;
+  showToast: (
+    message: string,
+    variant?: 'success' | 'error',
+    actionLabel?: string,
+    onAction?: () => void
+  ) => void;
 }
 
 interface CleanShelfI18nModule {
@@ -207,11 +319,16 @@ interface CleanShelfI18nModule {
 
 interface CleanShelfExportImportModule {
   exportSnippets: () => void;
-  importFromFile: (file: File, mode: "replace" | "merge") => void;
+  importFromFile: (file: File, mode: 'replace' | 'merge') => void;
 }
 
 interface CleanShelfDebugModule {
-  buildDebugPanel: () => { panel: HTMLDivElement; lastErrorEl: HTMLSpanElement; runBtn: HTMLButtonElement; stepsEl: HTMLUListElement };
+  buildDebugPanel: () => {
+    panel: HTMLDivElement;
+    lastErrorEl: HTMLSpanElement;
+    runBtn: HTMLButtonElement;
+    stepsEl: HTMLUListElement;
+  };
   runChecks: () => Promise<void>;
   checks: Array<{ name: string; fn: () => Promise<unknown> | unknown }>;
 }
@@ -221,7 +338,11 @@ interface CleanShelfDomModule {
   svgEl: (attrs: Record<string, string>, children?: SVGElement[]) => SVGSVGElement;
   makeFolderIcon: () => SVGSVGElement;
   makeGearIcon: () => SVGSVGElement;
-  makeDraftIcons: () => { dotIcon: SVGSVGElement; checkIcon: SVGSVGElement; errIcon: SVGSVGElement };
+  makeDraftIcons: () => {
+    dotIcon: SVGSVGElement;
+    checkIcon: SVGSVGElement;
+    errIcon: SVGSVGElement;
+  };
 }
 
 interface CleanShelfStylesModule {
