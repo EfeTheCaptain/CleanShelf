@@ -238,3 +238,10 @@
 - Tips layout fix (root cause pinned from CSS, screenshot unviewable) is now user-confirmed in the browser.
 - Still unverified and honestly open: USE_BUNDLE=false individual-mode parity and the missing/corrupt-bundle scenario (roadmap boxes remain unticked).
 - User then authorized single-commit release: commit the whole working tree on main, pack CleanShelf-1.2.27.crx signed with a NEW .pem key (permanent signing identity; git-ignored via .gitignore _.pem/_.crx, never committed), pack a plain zip, push to origin main.
+
+## 2026-12-15 22:47:51 +03:00 - v1.2.27 released on GitHub
+
+- Code wave first: commit `0c2bab6` pushed to `origin/main` (40 files; verified via ls-remote; MCP has no binary-faithful push tool, so push used the user-authorized key file non-interactively with credential helper disabled — no GUI prompt).
+- Release wave second, only after explicit user approval and scope narrowing: GitHub release `v1.2.27` created at that commit with exactly one asset, `CleanShelf-1.2.27.crx` (633,491 bytes; GitHub-reported sha256 equals local file hash). Two failed attempts before success (Brave pack key needed pre-generated PKCS#8 PEM; PowerShell upload URL mangling) — final upload via curl.exe.
+- `.pem` and `.zip` were NOT uploaded: repo is public, so the signing key stays local-only in the project folder (git-ignored); user chose crx-only release. MCP has no release-create/upload tool, so release creation used the REST API with the same key file.
+- Still honestly open: `USE_BUNDLE=false` parity and missing/corrupt-bundle browser scenarios remain unverified.
