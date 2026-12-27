@@ -935,8 +935,8 @@ Even so, a malicious/compromised page CAN still:
 **R2 — Multi-tab concurrent editing (F-N — explicitly accepted, NOT fixed in v1.2.28).**
 `writeChain`/`enqueueWrite` (`overlay-snippets-state.js:82-87`) is an in-memory variable per JS global — i.e., per injected overlay instance in ONE tab. Two tabs with CleanShelf overlays open (or two separate injections) have SEPARATE queues, and v1.2.28 adds NO `chrome.storage.onChanged` listener and NO cross-tab lock/leader election. Two overlapping read-modify-write cycles in different tabs can interleave between `getSnippets`/`getFolders` and `writeBoth`/`saveSnippets`: last writer wins, so one tab's snippet/folder change can be overwritten by another tab's concurrent save even with `writeBoth` (`writeBoth` makes each write atomic across the two keys, NOT mutually exclusive across tabs). Also an idle open overlay in tab A does not live-refresh `CS.state.snippets`/`CS.state.folders` when tab B writes until tab A runs `load()` or its next queued mutation. Product assumption for v1.2.28: **edit snippets/folders in ONE tab at a time** (close/reopen overlay in another tab before editing there). Documented in SPEC, `overlays.md` residual section, and CHANGELOG 1.2.28.
 
-**R3 — `crypto.randomUUID` on insecure (non-HTTPS) origins (F4-1 — accepted residual, documented).**
-`crypto.randomUUID()` is available only in secure contexts (HTTPS/localhost/extension pages); on plain `http://` pages in Brave `crypto.randomUUID` is undefined or throws. CleanShelf still creates ids with `crypto.randomUUID()` in `handleSave` new-snippet path and `insertSubfolder` (and `getUniqueTitle` unaffected). Consequence on insecure origins: creating a NEW snippet or subfolder throws `TypeError` inside try/queue → caught → ONE `err_save` toast, ZERO storage write, form/draft untouched (`lastError` records failure — fail-safe, no partial/corrupt data). Editing/renaming/deleting EXISTING items does NOT call `randomUUID` and still works (except any path creating a brand-new id); import also no longer needs `randomUUID` because F-I requires string ids in file and rejects missing ids. Debug panel `check_crypto` (`overlay-debug.js:92-96`) reports missing `crypto.randomUUID`. Reason not fixed in v1.2.28: inventing a custom fallback id format changes id semantics/uniqueness guarantees and was not specified by user; documented openly in SPEC, `overlays.md` R3, CHANGELOG 1.2.28, and remains visible in Debug checkup.
+**R3 — `crypto.randomUUID` on insecure (non-HTTPS) origins (F4-1) — FIXED in v1.2.29 (fallback id; see Round 3 below).**
+In v1.2.28 and earlier, `crypto.randomUUID` was undefined on plain `http://` pages, so creating a NEW snippet or subfolder showed ONE `err_save` toast and wrote nothing. v1.2.29 routes both id sites through `CS.snippetsHelpers.newId()`: it uses `crypto.randomUUID` when present, otherwise an RFC 4122 v4 id from `crypto.getRandomValues`. Import, edit, rename and delete were never affected. Debug `check_crypto` (`overlay-debug.js:92-96`, label unchanged) still reports native `randomUUID` absence on those pages; this is informational and creation works.
 
 **R4 — `persistSettings` failure records without toast (D8 — deliberate accepted policy, unchanged code).**
 `overlay-storage.js:108-120` `persistSettings` catches `chrome.storage.local.set` failure and calls `CS.recordError('settings/save', err)` ONLY — no `err_save` toast, no rethrow. Deliberate product choice (user/spec disposition): density/layout/theme/font/contrast/draft-rate/language toggles apply immediately in memory for the current overlay session and would otherwise nag with a modal toast on every toggle under storage pressure. Consequence honestly stated: if settings persistence fails, user sees change this session, Debug "Last Error" shows `settings/save: ...`, and setting reverts to last persisted value on next load. Documented in `overlays.md` Known gaps + Residual risks and CHANGELOG 1.2.28.
@@ -1003,3 +1003,76 @@ Data schema & migration / rollback:
 4. Data-safety error surfacing via existing toast/recordError is sufficient; no new error UI needed. [assumed]
 5. Milestone 2.6 (Data Safety) completes before 3A; reviewer warning on drag-drop/storage schema/sanitizeHtml/draft timing respected — those not touched in 2.6. [assumed]
 6. Backup reminder clock: 7 days since last successful export (`lastBackupAt`), not 7 days since snippets first existed. If never exported, future feature specifies behavior — not a current assumption. [assumed]
+
+## Round 3 (v1.2.29, dated 2026-12-27): Fallback id on insecure origins — R3 fix
+
+Supersedes the v1.2.28 "Out of scope" bullet "Custom `crypto.randomUUID` fallback generator (F4-1 accepted R3)" (line 989). v1.2.28 text above is not rewritten.
+
+### Decided `[decided]`
+
+1. User chose "Add fallback id" (over "Keep as documented") for plain `http://` pages where creating a snippet or subfolder fails.
+2. Exactly one id helper: `CS.snippetsHelpers.newId`, in `overlay-snippets-helpers.js`. Both id sites call it. No other id source.
+3. Ids stay strings. Format is an RFC 4122 v4 UUID string (`xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`, lowercase hex, variant `y` in `89ab`), identical in shape to `crypto.randomUUID()`. Existing stored ids and import validation (non-empty string, unique in file) are unchanged.
+4. When `crypto.randomUUID` is present, `newId` returns it unchanged. Secure-origin behaviour is byte-for-byte the same as v1.2.28.
+5. Fallback is non-blocking: it never shows a toast, never prompts, and creates no storage key.
+
+### Assumptions `[assumed]` (reject any in one pass)
+
+A1. `crypto.getRandomValues` is available on plain `http://` pages in Brave (Web Crypto's `getRandomValues` is not secure-context-gated). Proven only by the Node mock in Done-when; browser proof is in the user's single final combined test.
+A2. No new dependency, no new i18n key, no new storage key, no change to `CleanShelfSnippet` shape.
+A3. `overlay-debug.js` and the i18n label `check_crypto` / `crypto.randomUUID` are NOT changed. Consequence: Debug row `check_crypto` still reports FAIL on `http://` pages while creation works. Accepted as informational, matching R3 text above. Alternative (not chosen): change that check to call `newId`.
+A4. "No duplicate ids within one library" is enforced by a caller-side check inside the existing write queue (see Uniqueness), not by probability alone.
+A5. Subfolder markers are `CleanShelfSnippet` items with ids and are included in the uniqueness check.
+
+### Algorithm `newId(isTaken?)`
+
+Signature (fixed seam): `newId(isTaken?: (id: string) => boolean): string`. Never returns `''` or a non-string. Never throws except as stated in step 3.
+
+1. `for attempt = 1..5`:
+   a. If `typeof globalThis.crypto?.randomUUID === 'function'` → `id = crypto.randomUUID()`.
+   b. Else if `typeof globalThis.crypto?.getRandomValues === 'function'` → `b = crypto.getRandomValues(new Uint8Array(16))`; `b[6] = (b[6] & 0x0f) | 0x40`; `b[8] = (b[8] & 0x3f) | 0x80`; `id` = hex of 16 bytes formatted 8-4-4-4-12 with hyphens.
+   c. Else → `throw new Error('no secure random source')` immediately (no retry). Caller's existing catch shows the single `err_save` path.
+   d. If `isTaken` is absent or `isTaken(id) === false` → `return id`.
+2. After 5 collisions → `throw new Error('id collision')` (practically unreachable; same caller path).
+3. Math.random / time-based ids are forbidden: they are not unique under the uniqueness argument below.
+
+### Uniqueness argument
+
+- Step 1b uses 122 bits from the platform CSPRNG. Two random ids collide with probability 2^-122. For 10^6 items the birthday bound is about 10^6² / 2^123 ≈ 10^-24. [assumed: CSPRNG quality, as for randomUUID]
+- The caller check `isTaken = id => snippets.some(s => s.id === id)` runs inside the existing `enqueueWrite` callback, on the array read in that same callback. Read, check, and write are atomic per library (F-Inv queue), so two writes cannot both pass the check. Result: zero duplicate ids within one library at write time.
+- The v1.2.28 read-before-write rule (`getSnippets` precedes `writeBoth`) is kept.
+
+### Call-site contract (edit list)
+
+Both call sites keep their surrounding code; only the id expression changes.
+
+| #   | File (line anchor v1.2.28)                                                                                       | Change                                                                                                                                                                                                                          |
+| --- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | `overlay-snippets-helpers.js` before `CS.snippetsHelpers = {` (line 118)                                         | Add `function newId(isTaken)` implementing the algorithm above, with JSDoc `@returns {string}`.                                                                                                                                 |
+| E2  | same file, object at lines 118–125                                                                               | Add `newId,` as 7th member (after `getUniqueTitle,` line 124). Member count 6 → 7.                                                                                                                                              |
+| E3  | `overlay-snippets-persistence.js:203`                                                                            | `id: crypto.randomUUID(),` → `id: CS.snippetsHelpers.newId(id => snippets.some(s => s.id === id)),` (`snippets` = the array read inside that queue callback; coder confirms the name in scope and reports it).                  |
+| E4  | `overlay-snippets-folders.js:334` (`insertSubfolder`)                                                            | Same replacement as E3, using the array read inside its queue callback.                                                                                                                                                         |
+| E5  | `types/cleanshelf.d.ts`, `interface CleanShelfSnippetsHelpers` (line 239)                                        | Add `newId: (isTaken?: (id: string) => boolean) => string;`.                                                                                                                                                                    |
+| E6  | `overlay-snippets-helpers.js`                                                                                    | `overlay-snippets-helpers.js` stays in its existing `background.js` slot (before persistence and folders, `background.js:11–14`). No `background.js` edit.                                                                      |
+| E7  | `overlay-bundle.js`, `overlay-styles.js`                                                                         | Generated only: `node build.js`. Never hand-edited.                                                                                                                                                                             |
+| E8  | `docs/how-it-works/overlays.md:72` (R3 line)                                                                     | Rewrite to "fixed in v1.2.29 (fallback id)"; keep the rest of the R3 wording's facts (insecure origin, fail-safe before the fix).                                                                                               |
+| E9  | `docs/how-it-works/overlays.md:102` ("What the refactor moved, in order")                                        | Add one bullet: `v1.2.29: id creation via CS.snippetsHelpers.newId (fallback on insecure origins).`                                                                                                                             |
+| E10 | `docs/how-it-works/overlays.md:125` footer                                                                       | Version `1.2.29`, date `2026-12-27`.                                                                                                                                                                                            |
+| E11 | `manifest.json:4`, `package.json:3`, `package-lock.json:3` and `:9` (`packages[""]`), `README.md:3` badge        | Version `1.2.29`. No dependency version changes.                                                                                                                                                                                |
+| E12 | `CHANGELOG.md`                                                                                                   | Insert `## v1.2.29` block directly above `## v1.2.28` (currently line 403). Lists E1–E5, the R3 fix, A3 (Debug row stays FAIL on http), and honest verification wording (Node mock + gate; NOT browser-verified on http pages). |
+| E13 | `docs/SPEC.md` R3                                                                                                | Already rewritten to "FIXED in v1.2.29" (done in planning).                                                                                                                                                                     |
+| E14 | `overlay-debug.js`, `overlay-i18n.js`, `background.js`, `overlay-snippets-index.js`, `overlay-snippets-state.js` | NO CHANGE (A3).                                                                                                                                                                                                                 |
+
+### Mock harness H-7 (temp dir only, not committed, D-2)
+
+Run from `C:\Users\W11 Custom\AppData\Local\Temp\opencode\cs-r3\` via `node`, against REAL merged files loaded in `vm`:
+
+- H-7a: `globalThis.crypto.randomUUID` deleted, `getRandomValues` present → `newId()` returns a string matching the v4 regex; 2000 calls all distinct.
+- H-7b: `randomUUID` deleted → `handleSave` new snippet and `insertSubfolder` each issue exactly 1 `set`, resulting ids are non-empty strings, distinct from each other, and `showToast` `'error'` count 0.
+- H-7c: `isTaken` forced `true` → `newId` throws after 5 attempts; `handleSave` gives exactly 1 `'error'` toast and 0 `set`.
+- H-7d: both `randomUUID` and `getRandomValues` deleted → `newId` throws immediately; creation gives 1 `'error'` toast, 0 `set`.
+- H-7e: `randomUUID` present → `newId()` returns exactly the mocked `randomUUID()` value (secure-origin path unchanged).
+
+### Out of scope for v1.2.29
+
+- Any other R1/R2/R4–R6 residual; `persistSettings`; `ensureFocus`; import format; browser verification of http pages; a new debug check; changing `check_crypto` (A3); any new storage key or dependency.

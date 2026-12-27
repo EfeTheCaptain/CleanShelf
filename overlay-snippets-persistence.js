@@ -200,7 +200,7 @@
           list[idx] = next;
         } else {
           list.push({
-            id: crypto.randomUUID(),
+            id: CS.snippetsHelpers.newId(id => list.some(s => s.id === id)),
             title: finalTitle,
             folder: req.folder || '',
             content: req.content,

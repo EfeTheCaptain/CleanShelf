@@ -331,7 +331,7 @@
         );
         // next sortOrder = displayed last; do NOT normalize here (normalize falls back to storage order while any -1 exists)
         const newSubfolder = {
-          id: crypto.randomUUID(),
+          id: CS.snippetsHelpers.newId(id => snippets.some(s => s.id === id)),
           type: 'subfolder',
           title: unique,
           folder: folderName,

@@ -275,3 +275,13 @@
 - User chose crx-only release (as v1.2.27); zip not published.
 - User declined to keep the insecure-origin id risk as documented: a fallback id generator for plain http:// pages is the next change (v1.2.29), spec first.
 - Still honestly open: no browser test for v1.2.28 items; USE_BUNDLE=false parity and missing/corrupt-bundle behavior unverified.
+
+## 2026-12-27 - v1.2.29 fallback id implemented and verified (uncommitted)
+
+- Scope: SPEC Round 3 (v1.2.29) E1-E12. Code: `CS.snippetsHelpers.newId(isTaken?)` in overlay-snippets-helpers.js (7th helper; crypto.randomUUID when present, else RFC 4122 v4 from crypto.getRandomValues, 5 collision retries, throws no secure random source / id collision); both id sites (persistence.js:203, folders.js:334) call it inside the write queue with a duplicate check against the array read in that queue callback; types/cleanshelf.d.ts declares newId.
+- Docs/version: 1.2.29 in manifest.json, package.json, package-lock.json (both fields), README badge; CHANGELOG v1.2.29 above v1.2.28 (honest wording: Node mock + gate, NOT browser-verified on an http:// page); overlays.md R3 fixed note, v1.2.29 move bullet, 7 helpers row, footer 1.2.29.
+- Verification actually run: prettier; `node --check` on all three JS files; `node build.js` then `node build.js --check` up to date (bundle has function newId, 2 newId call sites, no `id: crypto.randomUUID()`); `tools/gate.ps1 all` gates failed: 0; mock harness H-7 (temp dir, not committed) 6/6 pass: 2000 distinct v4 ids without randomUUID, insecure-origin snippet + subfolder creation with 0 error toasts, forced collision -> 1 error toast and 0 writes, no random source -> 1 error toast and 0 writes, native randomUUID returned unchanged, isTaken skips taken id; non-ASCII glyph histogram of edited JS files equals HEAD.
+- Reviewers: Reviewer-Combo-Standard PASS (no findings); Reviewer-Combo-Final PASS (v4 bits, safe crypto?. access, failure asymmetry zero-write/one-toast, uniqueness incl. subfolder markers, secure-origin parity, docs honesty, diff scope). Two low nits handled: JSDoc `@returns {string}` added to newId (comment only, orchestrator repaired dropped tokens), ROADMAP unchecked free-text case note kept.
+- ROADMAP: ticked only proven boxes (Milestone 6 overall 5, orchestrator wave-gate 11, coder grep boxes 15 with a note about the indented sync declarations, Milestone 7 13). Real Brave http:// tab box stays unticked; boxes 952-955 (v1.2.28 literal checks) kept unticked with a dated note.
+- Honest limits: creating a snippet/subfolder on a plain http:// page in real Brave was NOT run yet; USE_BUNDLE=false parity and missing/corrupt bundle remain unverified from v1.2.28.
+- Still open: not committed, pushed, or released.

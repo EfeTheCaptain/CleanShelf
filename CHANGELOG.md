@@ -400,6 +400,17 @@
 
 - Fixed click-through: backdrop pointerdown stopPropagation() blocks clicks from leaking to the webpage when overlay is open
 
+## v1.2.29
+
+Fallback id on insecure origins (fixes R3 from v1.2.28). No other behavior change.
+
+- New helper `CS.snippetsHelpers.newId(isTaken?)` in `overlay-snippets-helpers.js` (7th member of the helpers object): returns `crypto.randomUUID()` when available; otherwise builds an RFC 4122 v4 UUID string from `crypto.getRandomValues` (same shape: lowercase hex, 8-4-4-4-12). Retries up to 5 times if the caller's `isTaken(id)` says the id already exists; throws `no secure random source` when neither random source exists and `id collision` after 5 collisions.
+- New snippet (`overlay-snippets-persistence.js`) and new subfolder (`overlay-snippets-folders.js`) now get their id from `CS.snippetsHelpers.newId` inside the existing write queue, passing `id => list.some(s => s.id === id)` / `id => snippets.some(s => s.id === id)`. Creating a snippet or subfolder on a plain `http://` page works instead of failing with an error toast; a failed id still shows one error toast and writes nothing.
+- `types/cleanshelf.d.ts` declares `newId`.
+- Debug panel row `check_crypto` is unchanged: it still reports native `crypto.randomUUID` absence on `http://` pages (informational only; creation works).
+
+Testing status: Node mock harness (randomUUID absent -> unique v4 ids, both creation paths succeed; no random source or forced collision -> one error toast, zero writes; randomUUID present -> id returned unchanged), prettier, `node build.js --check`, `tools/gate.ps1 all`. NOT verified in a real browser on an `http://` page.
+
 ## v1.2.28
 
 Round 2 data-safety hardening (no new features) and honest documentation. All changes are internal; public `CS.snippets` 19-forwarder surface unchanged.

@@ -243,6 +243,7 @@ interface CleanShelfSnippetsHelpers {
   orderedSubfolders: (snippets: CleanShelfSnippet[], folder: string) => CleanShelfSnippet[];
   groupByFolder: (snippets: CleanShelfSnippet[]) => CleanShelfFolderGroup[];
   getUniqueTitle: (baseTitle: string, folder: string, snippets: CleanShelfSnippet[]) => string;
+  newId: (isTaken?: (id: string) => boolean) => string;
 }
 
 interface CleanShelfFolderGroup {
