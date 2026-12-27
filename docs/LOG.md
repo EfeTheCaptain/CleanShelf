@@ -267,3 +267,11 @@
 - Docs: version 1.2.28 in manifest/package/lock/README badge; CHANGELOG v1.2.28 block above v1.2.27 with R1-R6 residuals and honest verification wording; docs/how-it-works/overlays.md rewritten to current behaviour (10 storage methods incl. writeBoth, 10 folders members, 9 state exports, residual risks section, footer 2026-12-27 v1.2.28); README import/merge bullet corrected (no "without losing anything").
 - Honest limits: no browser test was run for any item in this slice; USE_BUNDLE=false parity and missing/corrupt-bundle behaviour remain unverified; multi-tab concurrent editing, insecure-origin crypto.randomUUID, persistSettings silent failure, ensureFocus window and unknown-version import remain documented accepted risks (R1-R6).
 - Still open: nothing committed or pushed; ROADMAP S1-S6 / M6 checkboxes left for the planner; release artifact not built.
+
+## 2026-12-27 - v1.2.28 committed, pushed and released
+
+- Commit `5971370` on `main` (27 files, +3282/-1224), pushed to `origin/main` (ls-remote confirms same commit).
+- Release `v1.2.28` created at that commit with one asset, `CleanShelf-1.2.28.crx` (645,401 bytes, sha256 3C11786292CDE2260B9B8461E78312DA3F3449A6D257091FC979E9AE444C8537, GitHub-reported digest matches local). Packed with Brave from a staged folder containing only manifest.json, background.js, icons/ and overlay-*.js, using the same signing key as v1.2.27 (`CleanShelf-1.2.27.pem`, git-ignored). Unpacked-asset check: manifest version 1.2.28 and every shipped JS file sha256-identical to the working tree.
+- User chose crx-only release (as v1.2.27); zip not published.
+- User declined to keep the insecure-origin id risk as documented: a fallback id generator for plain http:// pages is the next change (v1.2.29), spec first.
+- Still honestly open: no browser test for v1.2.28 items; USE_BUNDLE=false parity and missing/corrupt-bundle behavior unverified.
