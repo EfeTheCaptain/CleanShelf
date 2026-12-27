@@ -285,3 +285,13 @@
 - ROADMAP: ticked only proven boxes (Milestone 6 overall 5, orchestrator wave-gate 11, coder grep boxes 15 with a note about the indented sync declarations, Milestone 7 13). Real Brave http:// tab box stays unticked; boxes 952-955 (v1.2.28 literal checks) kept unticked with a dated note.
 - Honest limits: creating a snippet/subfolder on a plain http:// page in real Brave was NOT run yet; USE_BUNDLE=false parity and missing/corrupt bundle remain unverified from v1.2.28.
 - Still open: not committed, pushed, or released.
+
+## 2026-12-27 - v1.2.29 committed, pushed and released
+
+- Commit `621ad10` on `main` (13 files, +243/-47), pushed to `origin/main`; annotated tag `v1.2.29` pushed.
+- Release `v1.2.29` at that commit with two assets:
+  - `CleanShelf-1.2.29.crx` (646,336 bytes, sha256 E08C857192621D78181D6E8CB6C63A120A197D292CBE877DB0CE03DFDD656860) packed with Brave from a staged folder (32 files: manifest.json, background.js, icons/, overlay-*.js) using the same key as v1.2.27/v1.2.28.
+  - `CleanShelf-1.2.29.zip` (635,172 bytes) same staged folder as plain zip, added because the user reported Chrome refuses off-store .crx packages. GitHub asset digests match local sha256 for both.
+- Unpacked-crx check: manifest version 1.2.29; shipped overlay-snippets-helpers.js, overlay-snippets-persistence.js, overlay-snippets-folders.js, overlay-bundle.js, manifest.json, background.js, overlay-i18n.js all sha256-identical to the working tree.
+- Chrome note: Chrome blocks non-Web-Store .crx installs; the zip unzipped and loaded via chrome://extensions Developer mode -> Load unpacked is the working path. Brave uses the crx as before. Neither browser silently installs off-store packages.
+- Still honestly open: creating a snippet/subfolder on a plain http:// page in real Brave was NOT run; USE_BUNDLE=false parity and missing/corrupt bundle remain unverified.
