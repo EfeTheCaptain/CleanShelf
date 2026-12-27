@@ -10,10 +10,13 @@
    * for the overlay, and the only place a "Save" is interpreted. load() hydrates CS.state and
    * repaints; handleSave() turns the form into stored data.
    *
-   * ORDER THAT MUST NOT CHANGE (violating it silently corrupts manual order): every snippet
-   * list write goes through CS.snippetsState.enqueueWrite, which queues one save behind the
-   * previous one. Storage failures are NOT swallowed here: overlay-storage.js records + toasts
-   * and rethrows, and the catch blocks below record 'load'/'save' and show the error toast.
+   * ORDER THAT MUST NOT CHANGE (violating it silently corrupts manual order): every snippet/folder
+   * write goes through CS.snippetsState.enqueueWrite; handleSave() writes BOTH keys atomically with
+   * ONE CS.storage.writeBoth() inside one enqueueWrite (never separate saveSnippets/saveFolders).
+   * Storage WRITE failures toast once inside writeWithError and rethrow an error tagged
+   * csStorageToastShown, so the catches here show err_save ONLY when that tag is absent.
+   * load() failures render load_failed and return null WITHOUT a toast — callers must
+   * suppress success toasts on null.
    *
    * load() calls back into the view layer through CS.snippets.render* and
    * CS.snippets.updateFolderInputState() at CALL time only (this file injects before
@@ -31,29 +34,38 @@
    *     the edit branch (`delete next.subfolder` on folder change) in handleSave()
    *   - draft text survives a save that should have cleared it -> CS.drafts.clearDraft() call
    *     order in handleSave()
+   *   - duplicate new snippet on rapid Save / Escape -> check saveInFlight / saveInFlightSig
+   *     coalescing in handleSave()
+   *   - duplicate "Save failed" toasts on one failed write -> the writeWithError wrapper tags the
+   *     error with csStorageToastShown, so every catch here must test err && err.csStorageToastShown
+   *     before showing err_save (the 'missing' branch toast is the one intentional exception)
+   *   - saved into the wrong card after clicking another card mid-save -> check req.editingId
+   *     capture in captureRequest()
+   *   - form wiped after a failed save -> check post-queue-only reset in doHandleSave
    *   - "Save failed" toast but data actually written -> overlay-storage.js wrapper (do not
    *     weaken it to silence the toast)
    */
 
   async function load() {
     try {
-      const snippets = await CS.storage.getSnippets();
-      const savedFolders = await CS.storage.getFolders();
-
-      CS.state.folders = new Set(savedFolders);
-
-      let foldersUpdated = false;
-      for (const s of snippets) {
-        if (s.folder && !CS.state.folders.has(s.folder)) {
-          CS.state.folders.add(s.folder);
-          foldersUpdated = true;
+      let folders = null;
+      let snippets = null;
+      await CS.snippetsState.enqueueWrite(async () => {
+        folders = await CS.storage.getFolders();
+        snippets = await CS.storage.getSnippets();
+        const healed = new Set(folders);
+        for (const s of snippets) {
+          if (s.folder && !healed.has(s.folder)) healed.add(s.folder);
         }
-      }
-      if (foldersUpdated) {
-        await CS.storage.saveFolders([...CS.state.folders]);
-      }
-
+        const result = [...healed];
+        if (result.length !== folders.length) {
+          await CS.storage.saveFolders(result);
+        }
+        folders = result;
+      });
+      CS.state.folders = new Set(folders);
       CS.state.snippets = snippets;
+
       CS.snippets.renderFolderList(snippets);
       CS.snippets.updateFolderInputState();
       CS.snippets.renderSnippets();
@@ -71,131 +83,182 @@
     }
   }
 
-  async function handleSave() {
+  let saveInFlight = null;
+  let saveInFlightSig = null;
+  let saveFollowUp = null;
+
+  function captureRequest() {
     const ui = CS.ui;
-    const title = ui.titleInput ? ui.titleInput.value.trim() : '';
+    const rawTitle = ui.titleInput ? ui.titleInput.value : '';
+    const rawContent = ui.contentInput ? ui.contentInput.value : '';
+    const rawFolder = ui.folderInput ? ui.folderInput.value : '';
+    const title = rawTitle.trim();
+    const content = rawContent.trim();
+    const folder = CS.state.drilledFolder !== null ? CS.state.drilledFolder : rawFolder.trim();
+    const editingId = CS.state.editingSnippetId;
+    const isEditing = !!editingId;
+    const lang = CS.state.settings.language === 'tr' ? 'tr' : 'en';
+    const sig = JSON.stringify([editingId || null, title, folder || '', content]);
+    return {
+      rawTitle,
+      rawContent,
+      rawFolder,
+      title,
+      content,
+      folder,
+      editingId,
+      isEditing,
+      lang,
+      sig,
+    };
+  }
 
-    let folder = ui.folderInput ? ui.folderInput.value.trim() : '';
-    if (CS.state.drilledFolder !== null) {
-      folder = CS.state.drilledFolder;
-    }
-
-    const content = ui.contentInput ? ui.contentInput.value.trim() : '';
-    if (!title && !content) {
+  function handleSave() {
+    const req = captureRequest();
+    if (!req.title && !req.content) {
       CS.toast.showToast(CS.i18n.t('err_empty'), 'error');
-      return false;
+      return Promise.resolve(false);
     }
+    if (!saveInFlight) return startSave(req);
+    if (req.sig === saveInFlightSig) return saveInFlight;
+    if (saveFollowUp) return saveFollowUp;
+    const runFollowUp = () => {
+      saveFollowUp = null;
+      const next = captureRequest();
+      if (!next.title && !next.content) {
+        CS.toast.showToast(CS.i18n.t('err_empty'), 'error');
+        return Promise.resolve(false);
+      }
+      return startSave(next);
+    };
+    const wrapped = saveInFlight.then(runFollowUp, runFollowUp);
+    saveFollowUp = wrapped;
+    return wrapped;
+  }
 
-    const isEditing = !!CS.state.editingSnippetId;
-    if (ui.saveBtn) ui.saveBtn.disabled = true;
+  function startSave(req) {
+    if (CS.ui.saveBtn) CS.ui.saveBtn.disabled = true;
+    const p = doHandleSave(req);
+    let tracked;
+    tracked = p.finally(() => {
+      if (saveInFlight === tracked) {
+        saveInFlight = null;
+        saveInFlightSig = null;
+      }
+      if (CS.ui.saveBtn) CS.ui.saveBtn.disabled = false;
+    });
+    saveInFlight = tracked;
+    saveInFlightSig = req.sig;
+    return tracked;
+  }
 
+  async function doHandleSave(req) {
     try {
-      let snippets = await CS.storage.getSnippets();
-      let finalTitle = title;
-
-      // Duplicate check
-      if (finalTitle) {
-        const lang = CS.state.settings.language === 'tr' ? 'tr' : 'en';
-        const existingSnippet = snippets.find(
-          s =>
-            s.type !== 'subfolder' &&
-            (s.title || '').toLocaleLowerCase(lang) === finalTitle.toLocaleLowerCase(lang) &&
-            (s.folder || '') === (folder || '') &&
-            s.id !== CS.state.editingSnippetId
-        );
-
-        if (existingSnippet) {
-          const replace = confirm(CS.i18n.t('confirm_duplicate', { title: finalTitle }));
-
-          if (replace) {
-            // Overwrite target
-            existingSnippet.content = content;
-            existingSnippet.updatedAt = Date.now();
-
-            // If we were editing a different snippet, remove the old one
-            if (isEditing) {
-              snippets = snippets.filter(s => s.id !== CS.state.editingSnippetId);
+      const outcome = await CS.snippetsState.enqueueWrite(async () => {
+        const list = await CS.storage.getSnippets();
+        if (req.isEditing && !list.some(s => s.id === req.editingId)) return { status: 'missing' };
+        let finalTitle = req.title;
+        if (req.title) {
+          const dup = list.find(
+            s =>
+              s.type !== 'subfolder' &&
+              (s.title || '').toLocaleLowerCase(req.lang) ===
+                req.title.toLocaleLowerCase(req.lang) &&
+              (s.folder || '') === (req.folder || '') &&
+              s.id !== req.editingId
+          );
+          if (dup) {
+            const ok = confirm(CS.i18n.t('confirm_duplicate', { title: req.title }));
+            if (ok) {
+              let nextList = list.map(s =>
+                s.id === dup.id ? { ...s, content: req.content, updatedAt: Date.now() } : s
+              );
+              if (req.isEditing) nextList = nextList.filter(s => s.id !== req.editingId);
+              const storedFolders = await CS.storage.getFolders();
+              const nextFolders =
+                req.folder && !storedFolders.includes(req.folder)
+                  ? [...storedFolders, req.folder]
+                  : storedFolders;
+              await CS.storage.writeBoth(nextList, nextFolders);
+              return { status: 'replaced', snippets: nextList, folders: nextFolders };
             }
-
-            await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-
-            // Reset UI and exit early
-            CS.state.editingSnippetId = null;
-            CS.state.originalEditData = null;
-            if (ui.titleInput) ui.titleInput.value = '';
-            if (ui.folderInput) ui.folderInput.value = CS.state.drilledFolder || '';
-            if (ui.contentInput) ui.contentInput.value = '';
-            if (ui.formLabel) ui.formLabel.textContent = CS.i18n.t('new_snippet');
-            if (ui.saveBtn) ui.saveBtn.textContent = CS.i18n.t('btn_save');
-            if (ui.cancelEditBtn) ui.cancelEditBtn.hidden = true;
-            CS.snippets.updateFolderInputState();
-            await CS.drafts.clearDraft();
-            await CS.snippetsPersistence.load();
-            CS.toast.showToast(CS.i18n.t('toast_saved'));
-            return true;
-          } else {
-            finalTitle = CS.snippetsHelpers.getUniqueTitle(finalTitle, folder || '', snippets);
+            finalTitle = CS.snippetsHelpers.getUniqueTitle(req.title, req.folder || '', list);
           }
         }
-      }
-
-      // Proceed with normal save/update
-      if (isEditing) {
-        const idx = snippets.findIndex(s => s.id === CS.state.editingSnippetId);
-        if (idx !== -1) {
-          const prev = snippets[idx];
+        if (req.isEditing) {
+          const idx = list.findIndex(s => s.id === req.editingId);
+          if (idx === -1) return { status: 'missing' };
+          const prev = list[idx];
           const next = {
             ...prev,
             title: finalTitle,
-            folder: folder || '',
-            content,
+            folder: req.folder || '',
+            content: req.content,
             updatedAt: Date.now(),
           };
-          if ((prev.folder || '') !== (folder || '')) delete next.subfolder;
-          snippets[idx] = next;
+          if ((prev.folder || '') !== (req.folder || '')) delete next.subfolder;
+          list[idx] = next;
+        } else {
+          list.push({
+            id: crypto.randomUUID(),
+            title: finalTitle,
+            folder: req.folder || '',
+            content: req.content,
+            createdAt: Date.now(),
+          });
         }
-      } else {
-        snippets.push({
-          id: crypto.randomUUID(),
-          title: finalTitle,
-          folder: folder || '',
-          content,
-          createdAt: Date.now(),
-        });
+        const storedFolders = await CS.storage.getFolders();
+        const nextFolders =
+          req.folder && !storedFolders.includes(req.folder)
+            ? [...storedFolders, req.folder]
+            : storedFolders;
+        await CS.storage.writeBoth(list, nextFolders);
+        return { status: 'saved', snippets: list, folders: nextFolders };
+      });
+      if (outcome.status === 'missing') {
+        CS.recordError('save/missing-target', new Error('editing target no longer exists'));
+        CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+        return false;
       }
-
-      await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-
-      if (folder) {
-        if (!CS.state.folders) CS.state.folders = new Set();
-        if (!CS.state.folders.has(folder)) {
-          CS.state.folders.add(folder);
-          await CS.storage.saveFolders([...CS.state.folders]);
+      CS.state.snippets = outcome.snippets;
+      CS.state.folders = new Set(outcome.folders);
+      // A queued follow-up save (a different form state pressed while this save is in
+      // flight) re-captures the CURRENT form when it starts, so keep the edit chrome and
+      // inputs intact while a follow-up is pending - otherwise this reset would clear the
+      // title/target the follow-up is about to save. The follow-up's own save resets.
+      if (!saveFollowUp) {
+        if (CS.state.editingSnippetId === req.editingId) {
+          CS.state.editingSnippetId = null;
+          CS.state.originalEditData = null;
+          if (CS.ui.formLabel) CS.ui.formLabel.textContent = CS.i18n.t('new_snippet');
+          if (CS.ui.saveBtn) CS.ui.saveBtn.textContent = CS.i18n.t('btn_save');
+          if (CS.ui.cancelEditBtn) CS.ui.cancelEditBtn.hidden = true;
         }
+        if (CS.ui.titleInput && CS.ui.titleInput.value === req.rawTitle)
+          CS.ui.titleInput.value = '';
+        if (CS.ui.folderInput && CS.ui.folderInput.value === req.rawFolder)
+          CS.ui.folderInput.value = CS.state.drilledFolder || '';
+        if (CS.ui.contentInput && CS.ui.contentInput.value === req.rawContent)
+          CS.ui.contentInput.value = '';
+        CS.snippets.updateFolderInputState();
       }
-
-      CS.state.editingSnippetId = null;
-      CS.state.originalEditData = null;
-
-      if (ui.titleInput) ui.titleInput.value = '';
-      if (ui.folderInput) ui.folderInput.value = CS.state.drilledFolder || '';
-      if (ui.contentInput) ui.contentInput.value = '';
-
-      if (ui.formLabel) ui.formLabel.textContent = CS.i18n.t('new_snippet');
-      if (ui.saveBtn) ui.saveBtn.textContent = CS.i18n.t('btn_save');
-      if (ui.cancelEditBtn) ui.cancelEditBtn.hidden = true;
-
-      CS.snippets.updateFolderInputState();
-      await CS.drafts.clearDraft();
-      await CS.snippetsPersistence.load();
-      CS.toast.showToast(CS.i18n.t(isEditing ? 'toast_updated' : 'toast_saved'));
-      return true;
+      let draftOk = true;
+      if (!CS.state.editingSnippetId) {
+        if (CS.drafts.isDraftEmpty(CS.drafts.currentDraft()))
+          draftOk = await CS.drafts.clearDraft();
+        else CS.drafts.scheduleDraft();
+      }
+      const loaded = await CS.snippetsPersistence.load();
+      if (draftOk && loaded !== null) {
+        const key =
+          outcome.status === 'replaced' || !req.isEditing ? 'toast_saved' : 'toast_updated';
+        CS.toast.showToast(CS.i18n.t(key));
+      }
+      return draftOk;
     } catch (err) {
       CS.recordError('save', err);
-      CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+      if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
       return false;
-    } finally {
-      if (ui.saveBtn) ui.saveBtn.disabled = false;
     }
   }
 

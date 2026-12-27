@@ -123,10 +123,6 @@
       { value: 'en', label: 'English', i18nKey: 'opt_english', onSelect: setLanguage },
       { value: 'tr', label: 'Turkish', i18nKey: 'opt_turkish', onSelect: setLanguage },
     ]);
-    radioGroups.language = buildRadioGroup('opt_language', 'Language', 'cs-language', [
-      { value: 'en', label: 'English', i18nKey: 'opt_english', onSelect: setLanguage },
-      { value: 'tr', label: 'Turkish', i18nKey: 'opt_turkish', onSelect: setLanguage },
-    ]);
 
     // Data Group (Right Column)
     const dataGroup = el('div', 'cs-options-group');
@@ -178,7 +174,7 @@
     const dataHint = el(
       'p',
       'cs-options-hint',
-      'Export downloads all snippets. Replace overwrites everything. Merge checks for ID conflicts and updates or appends.'
+      'Export downloads stored snippets and folders. Replace overwrites all current snippets and folders with the file. Merge overwrites matching IDs and keeps other items.'
     );
     dataHint.setAttribute('data-i18n', 'opt_data_hint');
     dataGroup.appendChild(dataHint);

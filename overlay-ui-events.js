@@ -24,6 +24,9 @@
     const tipsPanel = CS.uiState.tipsPanel;
     const contextMenu = CS.uiState.contextMenuEl;
 
+    let cleanedUp = false;
+    let disconnectObserver = null;
+
     // --- MAIN VIEW ---
     searchInput.addEventListener('input', () => {
       CS.state.searchQuery = searchInput.value;
@@ -82,7 +85,7 @@
     queueMicrotask(focusPrimary);
     let focusAttempts = 0;
     (function ensureFocus() {
-      if (shadow.activeElement === searchInput) return;
+      if (cleanedUp || !host.isConnected || shadow.activeElement === searchInput) return;
       searchInput.focus();
       if (focusAttempts++ < 10) setTimeout(ensureFocus, 30);
     })();
@@ -130,39 +133,47 @@
     // --- LIFECYCLE ---
     async function close() {
       if (host.__csClosing) return;
-      host.__csClosing = true;
-      if (CS.snippets.hasEditChanges()) {
-        const ok = confirm(
-          CS.i18n && typeof CS.i18n.t === 'function'
-            ? CS.i18n.t('confirm_unsaved')
-            : 'Unsaved changes. Discard?'
-        );
-        if (ok) {
-          CS.snippets
-            .handleSave()
-            .then(async saved => {
-              if (saved === false) {
-                host.__csClosing = false;
-                return;
-              }
-              await CS.drafts.flushDraft();
-              if (typeof host.__csCleanup === 'function') host.__csCleanup();
-              host.remove();
-            })
-            .catch(() => {
+      if (!host.isConnected) {
+        if (typeof host.__csCleanup === 'function') host.__csCleanup();
+        return;
+      }
+      try {
+        host.__csClosing = true;
+        if (CS.snippets.hasEditChanges()) {
+          const ok = confirm(
+            CS.i18n && typeof CS.i18n.t === 'function'
+              ? CS.i18n.t('confirm_unsaved')
+              : 'Unsaved changes. Discard?'
+          );
+          if (ok) {
+            const saved = await CS.snippets.handleSave();
+            if (saved === false) {
               host.__csClosing = false;
-            });
+              return;
+            }
+          }
+        }
+        const flushed = await CS.drafts.flushDraft();
+        if (flushed === false) {
+          host.__csClosing = false;
           return;
         }
+        if (CS.snippetsState) CS.snippetsState.stopEdgeScroll();
+        if (typeof host.__csCleanup === 'function') host.__csCleanup();
+        host.remove();
+      } catch (_) {
+        host.__csClosing = false;
       }
-
-      await CS.drafts.flushDraft();
-      if (typeof host.__csCleanup === 'function') host.__csCleanup();
-      host.remove();
     }
     host.__csClose = close;
 
     function onKey(e) {
+      // ignore synthetic events dispatched by page scripts
+      if (!e.isTrusted) return;
+      if (!host.isConnected) {
+        if (typeof host.__csCleanup === 'function') host.__csCleanup();
+        return;
+      }
       if (e.key === 'Escape' || e.key === 'Esc') {
         if (!tipsPanel.hidden) {
           tipsPanel.hidden = true;
@@ -215,6 +226,12 @@
       }
     }
     function onPaste(e) {
+      // ignore synthetic events dispatched by page scripts
+      if (!e.isTrusted) return;
+      if (!host.isConnected) {
+        if (typeof host.__csCleanup === 'function') host.__csCleanup();
+        return;
+      }
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
       const insideOverlay = path.includes(host);
 
@@ -242,7 +259,19 @@
     }
     const ac = new AbortController();
     CS.uiState.ac = ac;
-    function onPageExit() {
+    // Hides composed typing/IME events from page listeners without breaking typing or inner draft/search handlers.
+    function stopShadowBubble(e) {
+      e.stopPropagation();
+    }
+    shadow.addEventListener('input', stopShadowBubble, { signal: ac.signal });
+    shadow.addEventListener('beforeinput', stopShadowBubble, { signal: ac.signal });
+    shadow.addEventListener('keyup', stopShadowBubble, { signal: ac.signal });
+    shadow.addEventListener('compositionstart', stopShadowBubble, { signal: ac.signal });
+    shadow.addEventListener('compositionupdate', stopShadowBubble, { signal: ac.signal });
+    shadow.addEventListener('compositionend', stopShadowBubble, { signal: ac.signal });
+    function onPageExit(e) {
+      // ignore synthetic events dispatched by page scripts
+      if (!e || !e.isTrusted) return;
       void CS.drafts.flushDraft().catch(() => {});
     }
     window.addEventListener('beforeunload', onPageExit, { signal: ac.signal });
@@ -250,15 +279,37 @@
     window.addEventListener('keydown', onKey, { capture: true, signal: ac.signal });
     window.addEventListener('paste', onPaste, { capture: true, signal: ac.signal });
     host.__csCleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      try {
+        if (disconnectObserver) disconnectObserver.disconnect();
+      } catch (_) {
+        /* ignore */
+      }
       try {
         ac.abort();
       } catch (_) {
         /* ignore */
       }
+      if (CS.snippetsState) CS.snippetsState.stopEdgeScroll();
+      void CS.drafts.flushDraft();
       // Restore page scroll (save-then-restore pattern guarantees no frozen page)
-      document.documentElement.style.overflow = CS.uiState.savedOverflow.doc;
-      document.body.style.overflow = CS.uiState.savedOverflow.body;
+      try {
+        if (document.documentElement) {
+          document.documentElement.style.overflow = CS.uiState.savedOverflow?.doc || '';
+        }
+        if (document.body) {
+          document.body.style.overflow = CS.uiState.savedOverflow?.body || '';
+        }
+      } catch (_) {
+        /* ignore */
+      }
     };
+
+    disconnectObserver = new MutationObserver(() => {
+      if (!host.isConnected && typeof host.__csCleanup === 'function') host.__csCleanup();
+    });
+    disconnectObserver.observe(document.documentElement, { childList: true, subtree: true });
 
     // Placed after all elements are created to prevent ReferenceErrors
     backdrop.addEventListener('pointerdown', e => {

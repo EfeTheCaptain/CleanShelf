@@ -29,8 +29,12 @@
    *
    * WHERE A BUG WOULD BE, by symptom:
    *   - card time wrong, drag dead, click no longer copies -> buildSnippetCard / timeAgo
-   *   - drop lands in wrong folder -> buildSubfolderHeader / bindFolderDragDrop handlers
-   *   - subfolder rename/delete writes the wrong list -> renameSubfolder / deleteSubfolder write+load order
+   *   - drop lands in wrong folder -> the drop handlers: ids are captured synchronously and the
+   *     fresh list is read INSIDE enqueueWrite by captured id; root drops delegate to
+   *     CS.snippetsFolders.moveSnippetToFolder
+   *   - subfolder rename/delete writes the wrong list -> renameSubfolder / deleteSubfolder read
+   *     and write inside ONE enqueueWrite by the captured subfolder id; Undo re-reads, dedupes by id
+   *   - duplicate "Save failed" toast after a failed write -> every mutator/Undo catch shows err_save only when !(err && err.csStorageToastShown); writeWithError in overlay-storage.js already toasted once and tagged the error
    */
 
   function timeAgo(ts) {
@@ -49,81 +53,114 @@
 
   async function renameSubfolder(subfolder, newName) {
     const lang = CS.state.settings.language === 'tr' ? 'tr' : 'en';
+    const subId = subfolder.id;
     try {
-      const snippets = await CS.storage.getSnippets();
-      const marker = snippets.find(s => s.id === subfolder.id && s.type === 'subfolder');
-      if (!marker) return;
-
-      const oldName = marker.title || '';
-      const folder = marker.folder || '';
-      const collision = snippets.some(
-        s =>
-          s.type === 'subfolder' &&
-          s.id !== marker.id &&
-          (s.folder || '') === folder &&
-          (s.title || '').toLocaleLowerCase(lang) === newName.toLocaleLowerCase(lang)
-      );
-      if (collision) {
-        CS.toast.showToast(CS.i18n.t('err_folder_exists'), 'error');
-        return;
-      }
-
-      marker.title = newName;
-      for (const s of snippets) {
-        if (s.type !== 'subfolder' && (s.folder || '') === folder && s.subfolder === oldName) {
-          s.subfolder = newName;
+      const outcome = await CS.snippetsState.enqueueWrite(async () => {
+        const snippets = await CS.storage.getSnippets();
+        const marker = snippets.find(s => s.id === subId && s.type === 'subfolder');
+        if (!marker) return { status: 'missing' };
+        const oldName = marker.title || '';
+        const folder = marker.folder || '';
+        const collision = snippets.some(
+          s =>
+            s.type === 'subfolder' &&
+            s.id !== marker.id &&
+            (s.folder || '') === folder &&
+            (s.title || '').toLocaleLowerCase(lang) === newName.toLocaleLowerCase(lang)
+        );
+        if (collision) {
+          CS.toast.showToast(CS.i18n.t('err_folder_exists'), 'error');
+          return { status: 'collision' };
         }
-      }
-
-      await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-      if (CS.state.collapsedSubfolders.has(oldName)) {
-        CS.state.collapsedSubfolders.delete(oldName);
+        marker.title = newName;
+        for (const s of snippets) {
+          if (s.type !== 'subfolder' && (s.folder || '') === folder && s.subfolder === oldName) {
+            s.subfolder = newName;
+          }
+        }
+        await CS.storage.saveSnippets(snippets);
+        return { status: 'ok', oldName };
+      });
+      if (outcome.status !== 'ok') return;
+      if (CS.state.collapsedSubfolders.has(outcome.oldName)) {
+        CS.state.collapsedSubfolders.delete(outcome.oldName);
         CS.state.collapsedSubfolders.add(newName);
       }
-      await CS.snippetsPersistence.load();
-      CS.toast.showToast(CS.i18n.t('toast_saved'));
+      const loaded = await CS.snippetsPersistence.load();
+      if (loaded !== null) CS.toast.showToast(CS.i18n.t('toast_saved'));
     } catch (err) {
       CS.recordError('subfolder/rename', err);
-      CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+      if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
     }
   }
 
   async function deleteSubfolder(subfolder) {
+    const subId = subfolder.id;
     try {
-      const snippets = await CS.storage.getSnippets();
-      const marker = snippets.find(s => s.id === subfolder.id && s.type === 'subfolder');
-      const title = marker ? marker.title || '' : subfolder.title || '';
-      const folder = marker ? marker.folder || '' : subfolder.folder || '';
-      const affectedIds = snippets
-        .filter(s => s.type !== 'subfolder' && (s.folder || '') === folder && s.subfolder === title)
-        .map(s => s.id);
-
-      const filtered = snippets.filter(s => !(s.type === 'subfolder' && s.id === subfolder.id));
-      for (const s of filtered) {
-        if (affectedIds.includes(s.id)) delete s.subfolder;
-      }
-
-      await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(filtered));
-      CS.state.collapsedSubfolders.delete(title);
-      await CS.snippetsPersistence.load();
-      CS.toast.showToast(
-        CS.i18n.t('toast_subfolder_deleted'),
-        'success',
-        CS.i18n.t('btn_undo'),
-        async () => {
-          const current = await CS.storage.getSnippets();
-          if (marker) current.push(marker);
-          for (const s of current) {
-            if (affectedIds.includes(s.id) && !s.subfolder) s.subfolder = title;
-          }
-          await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(current));
-          await CS.snippetsPersistence.load();
-          CS.toast.showToast(CS.i18n.t('toast_restored'));
+      const outcome = await CS.snippetsState.enqueueWrite(async () => {
+        const snippets = await CS.storage.getSnippets();
+        const marker = snippets.find(s => s.id === subId && s.type === 'subfolder');
+        if (!marker) return { deleted: false };
+        const title = marker.title || '';
+        const folder = marker.folder || '';
+        const affectedIds = snippets
+          .filter(
+            s => s.type !== 'subfolder' && (s.folder || '') === folder && s.subfolder === title
+          )
+          .map(s => s.id);
+        const affectedSet = new Set(affectedIds);
+        const next = snippets.filter(s => !(s.type === 'subfolder' && s.id === subId));
+        for (const item of next) {
+          if (affectedSet.has(item.id)) delete item.subfolder;
         }
-      );
+        await CS.storage.saveSnippets(next);
+        return { deleted: true, title, markerCopy: { ...marker }, affectedIds, folder };
+      });
+      if (!outcome.deleted) return;
+      CS.state.collapsedSubfolders.delete(outcome.title);
+      const loaded = await CS.snippetsPersistence.load();
+      if (loaded !== null) {
+        CS.toast.showToast(
+          CS.i18n.t('toast_subfolder_deleted'),
+          'success',
+          CS.i18n.t('btn_undo'),
+          async () => {
+            try {
+              const outcome2 = outcome;
+              await CS.snippetsState.enqueueWrite(async () => {
+                const current = await CS.storage.getSnippets();
+                let changed = false;
+                if (!current.some(s => s.id === outcome2.markerCopy.id)) {
+                  current.push({ ...outcome2.markerCopy });
+                  changed = true;
+                }
+                for (const s of current) {
+                  if (
+                    s.type !== 'subfolder' &&
+                    outcome2.affectedIds.includes(s.id) &&
+                    !s.subfolder &&
+                    (s.folder || '') === outcome2.folder
+                  ) {
+                    s.subfolder = outcome2.title;
+                    changed = true;
+                  }
+                }
+                if (changed) await CS.storage.saveSnippets(current);
+                return { changed };
+              });
+              const loaded2 = await CS.snippetsPersistence.load();
+              if (loaded2 !== null) CS.toast.showToast(CS.i18n.t('toast_restored'));
+            } catch (err) {
+              CS.recordError('subfolder/undo', err);
+              if (!(err && err.csStorageToastShown))
+                CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+            }
+          }
+        );
+      }
     } catch (err) {
       CS.recordError('subfolder/delete', err);
-      CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+      if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
     }
   }
 
@@ -172,23 +209,29 @@
     // wrong box.
     async function moveSubfolderTo(sub, direction) {
       try {
-        const fresh = await CS.storage.getSnippets();
-        CS.snippetsFolders.normalizeSubfolderOrder(fresh, sub.folder);
-        const freshSiblings = CS.snippetsHelpers.orderedSubfolders(fresh, sub.folder);
-        const curIdx = freshSiblings.findIndex(s => s.id === sub.id);
-        const targetIdx = direction === 'up' ? curIdx - 1 : curIdx + 1;
-        if (curIdx === -1 || targetIdx < 0 || targetIdx >= freshSiblings.length) return;
-        const target = freshSiblings.splice(curIdx, 1)[0];
-        freshSiblings.splice(targetIdx, 0, target);
-        freshSiblings.forEach((s, idx) => {
-          s.sortOrder = idx;
+        let moved = false;
+        await CS.snippetsState.enqueueWrite(async () => {
+          const fresh = await CS.storage.getSnippets();
+          CS.snippetsFolders.normalizeSubfolderOrder(fresh, sub.folder);
+          const freshSiblings = CS.snippetsHelpers.orderedSubfolders(fresh, sub.folder);
+          const curIdx = freshSiblings.findIndex(s => s.id === sub.id);
+          const targetIdx = direction === 'up' ? curIdx - 1 : curIdx + 1;
+          if (curIdx === -1 || targetIdx < 0 || targetIdx >= freshSiblings.length) return;
+          const target = freshSiblings.splice(curIdx, 1)[0];
+          freshSiblings.splice(targetIdx, 0, target);
+          freshSiblings.forEach((s, idx) => {
+            s.sortOrder = idx;
+          });
+          await CS.storage.saveSnippets(fresh);
+          moved = true;
         });
+        if (!moved) return;
         CS.state.sortMode = 'manual';
-        CS.snippetsState.setMovedSubfolderId(target.id);
-        await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(fresh));
+        CS.snippetsState.setMovedSubfolderId(sub.id);
         await CS.snippetsPersistence.load();
       } catch (err) {
         CS.recordError('subfolder-kb-move', err);
+        if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
       }
     }
 
@@ -237,27 +280,41 @@
 
       const draggedId = CS.state.draggingSnippetId || e.dataTransfer.getData('text/plain');
       if (!draggedId) return;
+      const subId = subfolder.id;
 
       try {
-        const snippets = await CS.storage.getSnippets();
-        const dragged = snippets.find(s => s.id === draggedId);
-        if (dragged && dragged.type !== 'subfolder' && dragged.subfolder !== subfolder.title) {
-          dragged.subfolder = subfolder.title;
-          dragged.folder = subfolder.folder;
-
-          const maxOrder = Math.max(
-            0,
-            ...snippets.filter(s => s.subfolder === subfolder.title).map(s => s.sortOrder || 0)
+        const outcome = await CS.snippetsState.enqueueWrite(async () => {
+          const snippets = await CS.storage.getSnippets();
+          const target = snippets.find(s => s.id === subId && s.type === 'subfolder');
+          const dragged = snippets.find(s => s.id === draggedId);
+          if (!target || !dragged || dragged.type === 'subfolder') return { moved: false };
+          const tFolder = target.folder || '';
+          const tTitle = target.title || '';
+          if ((dragged.folder || '') === tFolder && dragged.subfolder === tTitle) {
+            return { moved: false };
+          }
+          const list = snippets.filter(
+            s =>
+              s.id !== draggedId &&
+              s.type !== 'subfolder' &&
+              (s.folder || '') === tFolder &&
+              s.subfolder === tTitle
           );
+          const maxOrder = Math.max(0, ...list.map(s => s.sortOrder || 0));
           dragged.sortOrder = maxOrder + 1;
-
-          CS.state.sortMode = 'manual';
-          await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-          await CS.snippetsPersistence.load();
-          CS.toast.showToast(CS.i18n.t('toast_moved', { folder: subfolder.title }));
-        }
+          dragged.subfolder = tTitle;
+          dragged.folder = tFolder;
+          await CS.storage.saveSnippets(snippets);
+          return { moved: true, title: tTitle };
+        });
+        if (!outcome.moved) return;
+        CS.state.sortMode = 'manual';
+        const loaded = await CS.snippetsPersistence.load();
+        if (loaded !== null)
+          CS.toast.showToast(CS.i18n.t('toast_moved', { folder: outcome.title }));
       } catch (err) {
         CS.recordError('move-subfolder', err);
+        if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
       }
     });
 
@@ -292,9 +349,13 @@
     // clipboard write resolves late; copy failures still surface through CS.clipboard's
     // own toast. When the view/edit refactor slices move this builder, keep the call
     // late-bound as CS.snippets.startEdit(...) — never capture the function.
-    cardEl.addEventListener('click', () => {
+    cardEl.addEventListener('click', async () => {
       CS.clipboard.copySnippet(snippet);
-      CS.snippets.startEdit(snippet);
+      try {
+        CS.snippets.startEdit(snippet);
+      } catch (err) {
+        CS.recordError('start-edit', err);
+      }
     });
     cardEl.addEventListener('contextmenu', e => {
       e.preventDefault();
@@ -361,45 +422,55 @@
 
       const draggedId = CS.state.draggingSnippetId || e.dataTransfer.getData('text/plain');
       if (!draggedId || draggedId === snippet.id) return;
+      const targetId = snippet.id;
 
       try {
-        const snippets = await CS.storage.getSnippets();
-        const dragged = snippets.find(s => s.id === draggedId);
-        if (!dragged) return;
+        const outcome = await CS.snippetsState.enqueueWrite(async () => {
+          const snippets = await CS.storage.getSnippets();
+          const dragged = snippets.find(s => s.id === draggedId);
+          const target = snippets.find(s => s.id === targetId);
+          if (!dragged || !target) return { moved: false };
 
-        dragged.folder = snippet.folder;
-        dragged.subfolder = snippet.subfolder; // Inherit target's subfolder
+          const tFolder = target.folder || '';
+          const tSub = target.subfolder || '';
+          dragged.folder = tFolder;
+          if (target.subfolder) dragged.subfolder = target.subfolder;
+          else Reflect.deleteProperty(dragged, 'subfolder');
 
-        const currentFolderItems = snippets
-          .filter(
-            s =>
-              s.folder === snippet.folder &&
-              s.subfolder === snippet.subfolder &&
-              s.type !== 'subfolder'
-          )
-          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+          const group = snippets
+            .filter(
+              s =>
+                s.type !== 'subfolder' &&
+                (s.folder || '') === tFolder &&
+                (s.subfolder || '') === tSub
+            )
+            .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
 
-        const targetIdx = currentFolderItems.findIndex(s => s.id === snippet.id);
-        let insertIdx = isBefore ? targetIdx : targetIdx + 1;
+          const targetIdx = group.findIndex(s => s.id === targetId);
+          if (targetIdx === -1) return { moved: false };
+          let insertIdx = isBefore ? targetIdx : targetIdx + 1;
 
-        const draggedIdx = currentFolderItems.findIndex(s => s.id === draggedId);
-        if (draggedIdx !== -1) {
-          currentFolderItems.splice(draggedIdx, 1);
-          if (draggedIdx < insertIdx) insertIdx--;
-        }
+          const draggedIdx = group.findIndex(s => s.id === draggedId);
+          if (draggedIdx !== -1) {
+            group.splice(draggedIdx, 1);
+            if (draggedIdx < insertIdx) insertIdx--;
+          }
 
-        currentFolderItems.splice(insertIdx, 0, dragged);
+          group.splice(insertIdx, 0, dragged);
+          group.forEach((s, idx) => {
+            s.sortOrder = idx;
+          });
 
-        currentFolderItems.forEach((s, idx) => {
-          s.sortOrder = idx;
+          await CS.storage.saveSnippets(snippets);
+          return { moved: true };
         });
-
+        if (!outcome.moved) return;
         CS.state.sortMode = 'manual';
         CS.snippetsState.setMovedSnippetId(draggedId);
-        await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
         await CS.snippetsPersistence.load();
       } catch (err) {
         CS.recordError('drag-reorder', err);
+        if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
       }
     });
 
@@ -505,29 +576,14 @@
         if (!items.contains(e.relatedTarget)) items.classList.remove('cs-drag-over');
       });
       items.addEventListener('drop', async e => {
-        items.classList.remove('cs-drag-over');
-
         e.preventDefault();
         e.stopPropagation();
-
+        items.classList.remove('cs-drag-over');
+        CS.snippetsState.stopEdgeScroll();
         const draggedId = CS.state.draggingSnippetId || e.dataTransfer.getData('text/plain');
         if (!draggedId) return;
-
-        try {
-          const snippets = await CS.storage.getSnippets();
-          const dragged = snippets.find(s => s.id === draggedId);
-
-          if (dragged && dragged.type !== 'subfolder' && dragged.subfolder) {
-            delete dragged.subfolder;
-            dragged.sortOrder = -1;
-            await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-            await CS.snippetsPersistence.load();
-            CS.toast.showToast(CS.i18n.t('toast_moved_main'));
-          }
-        } catch (err) {
-          CS.recordError('move-main', err);
-          CS.toast.showToast(CS.i18n.t('err_save'), 'error');
-        }
+        const targetGroup = group.name;
+        await CS.snippetsFolders.moveSnippetToFolder(draggedId, targetGroup);
       });
 
       const searching = CS.snippetsHelpers.isSearchActive();
@@ -684,29 +740,14 @@
           itemsContainer.classList.remove('cs-drag-over');
       });
       itemsContainer.addEventListener('drop', async e => {
-        itemsContainer.classList.remove('cs-drag-over');
-        // REMOVED: if (e.target !== itemsContainer) return;
         e.preventDefault();
         e.stopPropagation();
-
+        itemsContainer.classList.remove('cs-drag-over');
+        CS.snippetsState.stopEdgeScroll();
         const draggedId = CS.state.draggingSnippetId || e.dataTransfer.getData('text/plain');
         if (!draggedId) return;
-
-        try {
-          const snippets = await CS.storage.getSnippets();
-          const dragged = snippets.find(s => s.id === draggedId);
-
-          if (dragged && dragged.type !== 'subfolder' && dragged.subfolder) {
-            delete dragged.subfolder;
-            dragged.sortOrder = -1;
-            await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-            await CS.snippetsPersistence.load();
-            CS.toast.showToast(CS.i18n.t('toast_moved_main'));
-          }
-        } catch (err) {
-          CS.recordError('move-main', err);
-          CS.toast.showToast(CS.i18n.t('err_save'), 'error');
-        }
+        const targetGroup = group.name;
+        await CS.snippetsFolders.moveSnippetToFolder(draggedId, targetGroup);
       });
 
       const searching = CS.snippetsHelpers.isSearchActive();
@@ -719,11 +760,10 @@
       if (CS.snippetsState.currentDensity() === 'minimum') {
         if (unassigned.length > 0) {
           const hint = el('p', 'cs-loose-hint');
-          const key = 'loose_snippets_hint';
-          const txt = CS.i18n && CS.i18n.t ? CS.i18n.t(key, { count: unassigned.length }) : key;
-          hint.textContent = /\\{count\\}/.test(txt)
-            ? txt.replace('{count}', String(unassigned.length))
-            : '+' + unassigned.length + ' loose snippets';
+          hint.textContent =
+            CS.i18n && CS.i18n.t
+              ? CS.i18n.t('loose_snippets_hint', { count: unassigned.length })
+              : '+' + unassigned.length + ' loose snippets';
           itemsContainer.appendChild(hint);
         }
       } else {
@@ -748,34 +788,49 @@
           if (!box.contains(e.relatedTarget)) box.classList.remove('cs-drag-over');
         });
         box.addEventListener('drop', async e => {
-          box.classList.remove('cs-drag-over');
-          // REMOVED: if (e.target !== box) return;
           e.preventDefault();
           e.stopPropagation();
+          box.classList.remove('cs-drag-over');
 
           const draggedId = CS.state.draggingSnippetId || e.dataTransfer.getData('text/plain');
           if (!draggedId) return;
+          const subId = sub.id;
 
           try {
-            const snippets = await CS.storage.getSnippets();
-            const dragged = snippets.find(s => s.id === draggedId);
-            if (dragged && dragged.type !== 'subfolder' && dragged.subfolder !== sub.title) {
-              dragged.subfolder = sub.title;
-              dragged.folder = sub.folder;
-
-              const maxOrder = Math.max(
-                0,
-                ...snippets.filter(s => s.subfolder === sub.title).map(s => s.sortOrder || 0)
+            const outcome = await CS.snippetsState.enqueueWrite(async () => {
+              const snippets = await CS.storage.getSnippets();
+              const target = snippets.find(s => s.id === subId && s.type === 'subfolder');
+              const dragged = snippets.find(s => s.id === draggedId);
+              if (!target || !dragged || dragged.type === 'subfolder') return { moved: false };
+              const tFolder = target.folder || '';
+              const tTitle = target.title || '';
+              if ((dragged.folder || '') === tFolder && dragged.subfolder === tTitle) {
+                return { moved: false };
+              }
+              const list = snippets.filter(
+                s =>
+                  s.id !== draggedId &&
+                  s.type !== 'subfolder' &&
+                  (s.folder || '') === tFolder &&
+                  s.subfolder === tTitle
               );
+              const maxOrder = Math.max(0, ...list.map(s => s.sortOrder || 0));
               dragged.sortOrder = maxOrder + 1;
-
-              CS.state.sortMode = 'manual';
-              await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(snippets));
-              await CS.snippetsPersistence.load();
-              CS.toast.showToast(CS.i18n.t('toast_moved', { folder: sub.title }));
+              dragged.subfolder = tTitle;
+              dragged.folder = tFolder;
+              await CS.storage.saveSnippets(snippets);
+              return { moved: true, title: tTitle };
+            });
+            if (!outcome.moved) return;
+            CS.state.sortMode = 'manual';
+            const loaded = await CS.snippetsPersistence.load();
+            if (loaded !== null) {
+              CS.toast.showToast(CS.i18n.t('toast_moved', { folder: outcome.title }));
             }
           } catch (err) {
             CS.recordError('move-subfolder', err);
+            if (!(err && err.csStorageToastShown))
+              CS.toast.showToast(CS.i18n.t('err_save'), 'error');
           }
         });
 

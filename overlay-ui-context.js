@@ -235,8 +235,14 @@
       for (const name of folders) addDestButton(name, name);
     }
 
-    editItem.addEventListener('click', () => {
-      if (ctx.targetType === 'snippet') CS.snippets.startEdit(ctx.targetData);
+    editItem.addEventListener('click', async () => {
+      if (ctx.targetType === 'snippet') {
+        try {
+          CS.snippets.startEdit(ctx.targetData);
+        } catch (err) {
+          CS.recordError('start-edit', err);
+        }
+      }
       ctx.hide();
     });
 

@@ -3,6 +3,8 @@
   const CS = globalThis.CleanShelf;
   if (!CS || CS.aborted) return;
 
+  // Fallback textarea lives in the closed shadow root (never host/document.body).
+
   /**
    * @param {string} text
    * @returns {Promise<void>}
@@ -12,19 +14,24 @@
       await navigator.clipboard.writeText(text);
       return;
     } catch (_) {
-      const host = CS.ui && CS.ui.host;
+      // Fallback node lives in the closed shadow root so page scripts cannot
+      // read the copied text; never append to CS.ui.host or document.body.
+      if (!CS.ui || !CS.ui.shadow) throw new Error('shadow root unavailable');
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-      (host || document.body).appendChild(ta);
-      ta.select();
+      CS.ui.shadow.appendChild(ta);
       let ok = false;
       try {
-        ok = document.execCommand('copy');
-      } catch (_) {
-        /* ignore */
+        ta.select();
+        try {
+          ok = document.execCommand('copy');
+        } catch (_) {
+          /* ignore */
+        }
+      } finally {
+        ta.remove();
       }
-      ta.remove();
       if (!ok) throw new Error('clipboard write failed');
     }
   }

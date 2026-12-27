@@ -1,6 +1,6 @@
 # 📚 CleanShelf
 
-![Version](https://img.shields.io/badge/version-1.2.27-blue.svg)
+![Version](https://img.shields.io/badge/version-1.2.28-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Chrome%20%7C%20Brave%20%7C%20Edge-lightgrey.svg)
 ![Privacy](https://img.shields.io/badge/privacy-100%25%20Local-success.svg)
 
@@ -43,7 +43,7 @@ Most snippet managers force you into a tiny popup window or require you to switc
 
 - **One-Click Copy:** Just click any snippet card to instantly copy its contents to your clipboard.
 - **Draft Auto-Save:** Don't lose your train of thought. If you're typing a new snippet and close the overlay, CleanShelf automatically saves your draft and restores it next time.
-- **JSON Export/Import:** Easily backup your entire library to a JSON file. You can choose to _Replace_ your current data or _Merge_ the backup into your existing snippets without losing anything.
+- **JSON Export/Import:** Back up your stored snippets and folders to a JSON file. You can choose to _Replace_ your current snippets and folders with the file, or _Merge_ the file into your library — Merge overwrites items whose IDs match the file and keeps items with other IDs, so keep your backups up to date.
 - **Keyboard Shortcut:** Press `Ctrl+Shift+K` (Windows/Linux) or `Cmd+Shift+K` (Mac) to instantly summon CleanShelf on any page.
 
 ---

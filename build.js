@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const HEADER = '// GENERATED from styles/*.css by build.js — do not edit.\n';
@@ -95,6 +95,9 @@ for (const rel of INPUTS) {
     content = readFileSync(path.join(root, rel), 'utf8');
   } catch (err) {
     fail('cannot read ' + rel + ': ' + err.message);
+  }
+  if (content.includes('\\')) {
+    fail(rel + ' contains a backslash; backslashes not allowed in generated CSS');
   }
   if (content.includes('`') || content.includes('${')) {
     fail(
@@ -194,6 +197,54 @@ try {
   }
 }
 
+const tryRemove = p => {
+  try {
+    if (existsSync(p)) rmSync(p);
+  } catch (err) {
+    console.error('build.js: could not remove ' + p + ': ' + err.message);
+  }
+};
+
+// F-O: read an existing build output as raw bytes for backup purposes. An
+// unreadable output aborts via fail(...) BEFORE any staging or rename happens.
+const readOriginal = p => {
+  try {
+    return readFileSync(p);
+  } catch (err) {
+    fail('cannot read existing ' + p + ': ' + err.message);
+  }
+};
+
+// F-O restore: put one target back from its `.bak-<pid>` sibling. If that rename
+// itself fails, fall back to writing the original Buffer; if even that fails, log
+// loudly via console.error (never silently pretend the file was restored).
+const restoreFromBackup = (bakPath, targetPath, originalBuf, label) => {
+  if (!existsSync(bakPath)) return;
+  try {
+    renameSync(bakPath, targetPath);
+  } catch (renameErr) {
+    try {
+      writeFileSync(targetPath, originalBuf);
+      console.error(
+        'build.js: backup rename failed for ' +
+          label +
+          ' (' +
+          renameErr.message +
+          '); restored original bytes via write instead'
+      );
+    } catch (writeErr) {
+      console.error(
+        'build.js: RESTORE FAILED for ' +
+          label +
+          ' — backup rename: ' +
+          renameErr.message +
+          '; write fallback: ' +
+          writeErr.message
+      );
+    }
+  }
+};
+
 if (checkMode) {
   if (current !== expected) {
     fail('overlay-styles.js is out of date — run: node build.js');
@@ -204,16 +255,62 @@ if (checkMode) {
   console.log('build.js: overlay-styles.js is up to date');
   console.log('build.js: overlay-bundle.js is up to date');
 } else {
+  // F-O both-or-neither rebuild. Stage FOUR pid-stamped siblings first: two
+  // `.tmp-<pid>` files holding the new expected bytes and two `.bak-<pid>` files
+  // holding the originals read as Buffers. Phase 1 (staging) touches no target, so
+  // any failure there just removes all four siblings and leaves both outputs
+  // byte-identical. Phase 2 commits the pair with both renames inside ONE try: if
+  // the second rename throws, BOTH targets are restored from their `.bak-<pid>`
+  // siblings (a `writeFileSync` of the original Buffer only when that restore
+  // rename itself fails, logged via `console.error` — never silently), all four
+  // leftovers are removed, and `fail(...)` exits non-zero. Every sibling name is
+  // stamped with `process.pid`, so two concurrent builds can never collide on a
+  // temp or backup path.
+  const tmpStyles = outputPath + '.tmp-' + process.pid;
+  const tmpBundle = bundlePath + '.tmp-' + process.pid;
+  const bakStyles = outputPath + '.bak-' + process.pid;
+  const bakBundle = bundlePath + '.bak-' + process.pid;
+
+  const oldStylesBuf = readOriginal(outputPath);
+  const oldBundleBuf = readOriginal(bundlePath);
+
+  const removeFour = () => {
+    tryRemove(tmpStyles);
+    tryRemove(tmpBundle);
+    tryRemove(bakStyles);
+    tryRemove(bakBundle);
+  };
+
+  // Phase 1: stage everything before touching either target.
   try {
-    writeFileSync(outputPath, expected, 'utf8');
+    writeFileSync(tmpStyles, expected, 'utf8');
+    writeFileSync(tmpBundle, expectedBundle, 'utf8');
+    writeFileSync(bakStyles, oldStylesBuf);
+    writeFileSync(bakBundle, oldBundleBuf);
   } catch (err) {
-    fail('cannot write overlay-styles.js: ' + err.message);
+    // Staging failed: originals were never renamed, so both are still intact.
+    removeFour();
+    fail('cannot stage generated files: ' + err.message);
   }
+
+  // Phase 2: commit the pair atomically-enough — both renames in one try.
   try {
-    writeFileSync(bundlePath, expectedBundle, 'utf8');
+    renameSync(tmpStyles, outputPath);
+    renameSync(tmpBundle, bundlePath);
   } catch (err) {
-    fail('cannot write overlay-bundle.js: ' + err.message);
+    // A rename failed: put BOTH targets back from their backups so the pair is
+    // never half-updated, then remove every leftover and exit non-zero.
+    restoreFromBackup(bakStyles, outputPath, oldStylesBuf, 'overlay-styles.js');
+    restoreFromBackup(bakBundle, bundlePath, oldBundleBuf, 'overlay-bundle.js');
+    removeFour();
+    fail('cannot replace generated files: ' + err.message);
   }
+
+  // Success: drop the backups (the `.tmp-*` siblings were already renamed away).
+  tryRemove(bakStyles);
+  tryRemove(bakBundle);
+  tryRemove(tmpStyles);
+  tryRemove(tmpBundle);
   console.log('build.js: wrote overlay-styles.js');
   console.log('build.js: wrote overlay-bundle.js');
 }

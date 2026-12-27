@@ -75,22 +75,28 @@
     CS.state.draftTimer = setTimeout(persistDraft, delay);
   }
 
-  /** @returns {Promise<void>} */
+  /** @returns {Promise<boolean>} */
+  // Flush failure is reported via the boolean and the 'error' indicator, not swallowed.
   async function flushDraft() {
-    if (CS.state.draftTimer == null) return;
+    if (CS.state.draftTimer == null) return true;
     clearTimeout(CS.state.draftTimer);
     CS.state.draftTimer = null;
-    if (CS.state.editingSnippetId) return;
+    if (CS.state.editingSnippetId) return true;
 
     const draft = currentDraft();
     try {
       if (isDraftEmpty(draft)) {
         await CS.storage.removeDraft();
+        setDraftState('idle');
       } else {
         await CS.storage.setDraft(draft);
+        setDraftState('saved');
       }
-    } catch (_) {
+      return true;
+    } catch (err) {
+      CS.recordError('draft/flush', err);
       setDraftState('error');
+      return false;
     }
   }
 
@@ -116,15 +122,19 @@
     }
   }
 
-  /** @returns {Promise<void>} */
+  /** @returns {Promise<boolean>} */
+  // Clear failure is reported via the boolean and the 'error' indicator, not swallowed.
   async function clearDraft() {
     clearTimeout(CS.state.draftTimer);
     CS.state.draftTimer = null;
     try {
       await CS.storage.removeDraft();
       setDraftState('idle');
+      return true;
     } catch (err) {
       CS.recordError('draft/clear', err);
+      setDraftState('error');
+      return false;
     }
   }
 

@@ -33,7 +33,8 @@
    *   - close-without-saving prompt appears/disappears wrongly -> hasEditChanges
    *   - Cancel leaves boxes filled or highlight stuck -> cancelEdit clear order
    *   - delete of the snippet being edited resurrects its draft -> deleteSnippet
-   *     cancel-first ordering; Undo restores wrong item -> deleteSnippet closure
+   *     cancelEdit runs synchronously before the queue; Undo reads, dedupes by id
+   *     and saves inside one queue unit -> deleteSnippet closure
    */
 
   function hasEditChanges() {
@@ -76,7 +77,7 @@
     });
 
     CS.snippetsFolders.updateFolderInputState();
-    CS.drafts.clearDraft();
+    void CS.drafts.clearDraft();
 
     if (ui.contentInput) ui.contentInput.focus();
   }
@@ -98,34 +99,48 @@
     if (ui.cancelEditBtn) ui.cancelEditBtn.hidden = true;
 
     CS.snippetsFolders.updateFolderInputState();
-    CS.drafts.clearDraft();
+    void CS.drafts.clearDraft();
     if (ui.titleInput) ui.titleInput.focus();
   }
 
   async function deleteSnippet(id) {
     try {
-      const snippets = await CS.storage.getSnippets();
-      const snippetToDelete = snippets.find(s => s.id === id);
-      if (!snippetToDelete) return;
-
       if (CS.state.editingSnippetId === id) {
-        cancelEdit();
+        CS.snippets.cancelEdit(); // cancelling before the queue prevents a draft timer for a dead snippet; if the delete then fails, storage and the stored snippet stay intact (same as the user pressing Cancel first).
       }
 
-      const filtered = snippets.filter(s => s.id !== id);
-      await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(filtered));
-      await CS.snippetsPersistence.load();
+      let deletedItem = null;
+      await CS.snippetsState.enqueueWrite(async () => {
+        const snippets = await CS.storage.getSnippets();
+        const found = snippets.find(s => s.id === id);
+        if (!found) return;
+        deletedItem = { ...found };
+        await CS.storage.saveSnippets(snippets.filter(s => s.id !== id));
+      });
+      if (!deletedItem) return;
+
+      const loaded = await CS.snippetsPersistence.load();
+      if (loaded === null) return;
 
       CS.toast.showToast(CS.i18n.t('toast_deleted'), 'success', CS.i18n.t('btn_undo'), async () => {
-        const current = await CS.storage.getSnippets();
-        current.push(snippetToDelete);
-        await CS.snippetsState.enqueueWrite(() => CS.storage.saveSnippets(current));
-        await CS.snippetsPersistence.load();
-        CS.toast.showToast(CS.i18n.t('toast_restored'));
+        try {
+          await CS.snippetsState.enqueueWrite(async () => {
+            const current = await CS.storage.getSnippets();
+            if (!current.some(s => s.id === deletedItem.id)) {
+              current.push({ ...deletedItem });
+              await CS.storage.saveSnippets(current);
+            }
+          });
+          const l = await CS.snippetsPersistence.load();
+          if (l !== null) CS.toast.showToast(CS.i18n.t('toast_restored'));
+        } catch (err) {
+          CS.recordError('snippet/undo', err);
+          if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+        }
       });
     } catch (err) {
-      CS.recordError('delete', err);
-      CS.toast.showToast(CS.i18n.t('err_save'), 'error');
+      CS.recordError('snippet/delete', err);
+      if (!(err && err.csStorageToastShown)) CS.toast.showToast(CS.i18n.t('err_save'), 'error');
     }
   }
 

@@ -221,7 +221,7 @@ interface CleanShelfSnippetsModule {
   renderListView: () => void;
   renderGridView: () => void;
   renderSnippets: () => void;
-  load: () => Promise<CleanShelfSnippet[]>;
+  load: () => Promise<CleanShelfSnippet[] | null>;
   handleSave: () => Promise<boolean>;
   startEdit: (snippet: CleanShelfSnippet) => void;
   cancelEdit: () => void;
@@ -262,6 +262,7 @@ interface CleanShelfStorageModule {
   removeDraft: () => Promise<void>;
   getFolders: () => Promise<string[]>;
   saveFolders: (folders: string[]) => Promise<void>;
+  writeBoth: (snippets: CleanShelfSnippet[], folders: string[]) => Promise<void>;
 }
 
 interface CleanShelfDraft {
@@ -293,9 +294,9 @@ interface CleanShelfDraftsModule {
   isDraftEmpty: (draft: CleanShelfDraft) => boolean;
   persistDraft: () => Promise<void>;
   scheduleDraft: () => void;
-  flushDraft: () => Promise<void>;
+  flushDraft: () => Promise<boolean>;
   loadDraft: () => Promise<void>;
-  clearDraft: () => Promise<void>;
+  clearDraft: () => Promise<boolean>;
 }
 
 interface CleanShelfClipboardModule {
@@ -318,7 +319,7 @@ interface CleanShelfI18nModule {
 }
 
 interface CleanShelfExportImportModule {
-  exportSnippets: () => void;
+  exportSnippets: () => Promise<void>;
   importFromFile: (file: File, mode: 'replace' | 'merge') => void;
 }
 

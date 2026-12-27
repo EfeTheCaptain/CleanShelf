@@ -3,6 +3,17 @@
   const CS = globalThis.CleanShelf;
   if (!CS || CS.aborted) return;
 
+  /*
+   * SEAM NOTES (D-3):
+   *   - writeBoth(snippets, folders) is the ONLY two-key write; it issues ONE
+   *     chrome.storage.local.set so Chrome applies both keys or neither.
+   *   - getSnippets / getFolders propagate read errors (getFolders has NO catch).
+   *   - writeWithError tags rethrown errors with csStorageToastShown = true so
+   *     callers do not double-toast.
+   *   - getSettings / persistSettings keep their existing non-toasting behavior
+   *     (accepted).
+   */
+
   /**
    * @typedef {Object} CleanShelfSnippet
    * @property {string} id
@@ -61,8 +72,43 @@
       ) {
         CS.toast.showToast(CS.i18n.t('err_save'), 'error');
       }
-      throw err;
+      // Throw a tagged error so callers do not double-toast on write failure.
+      // If `err` is an Error on which assignment succeeds, tag it in place;
+      // otherwise create a fresh Error carrying the original value. The
+      // assignment is wrapped in try/catch so frozen errors still throw tagged.
+      let tagged = err;
+      try {
+        if (err instanceof Error) {
+          err.csStorageToastShown = true;
+          tagged = err;
+        } else {
+          throw new Error('not an Error');
+        }
+      } catch (_) {
+        tagged = new Error(String(err));
+        try {
+          tagged.csStorageToastShown = true;
+        } catch (_) {
+          // Nothing more we can do; the throw still happens below.
+        }
+      }
+      throw tagged;
     }
+  }
+
+  /**
+   * Only two-key write; one `set` means Chrome applies both keys or neither.
+   * @param {CleanShelfSnippet[]} snippets
+   * @param {string[]} folders
+   * @returns {Promise<void>}
+   */
+  async function writeBoth(snippets, folders) {
+    await writeWithError('save', () =>
+      chrome.storage.local.set({
+        [CS.constants.STORAGE_KEY]: snippets,
+        [CS.constants.FOLDERS_KEY]: folders,
+      })
+    );
   }
 
   /**
@@ -146,15 +192,12 @@
 
   /**
    * @returns {Promise<string[]>}
+   * @throws on read failure (propagates the underlying rejection)
    */
   async function getFolders() {
-    try {
-      const res = await chrome.storage.local.get(CS.constants.FOLDERS_KEY);
-      const list = res[CS.constants.FOLDERS_KEY];
-      return Array.isArray(list) ? list : [];
-    } catch (_) {
-      return [];
-    }
+    const res = await chrome.storage.local.get(CS.constants.FOLDERS_KEY);
+    const list = res[CS.constants.FOLDERS_KEY];
+    return Array.isArray(list) ? list : [];
   }
 
   /**
@@ -178,6 +221,7 @@
     removeDraft,
     getFolders,
     saveFolders,
+    writeBoth,
   };
   CS.storage = storage;
 })();

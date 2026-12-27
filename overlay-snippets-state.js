@@ -46,6 +46,7 @@
 
   // Continuous rAF-driven edge auto-scroll: holds the last dragover Y;
   // one loop runs while an item is dragged so holding still at an edge never stalls.
+  // Loop also stops when the list is detached (listEl.isConnected false) so it cannot spin forever.
   const EDGE_THRESHOLD = 60;
   const EDGE_SCROLL_SPEED = 13;
   let scrollDrag = null; // { y, raf }
@@ -57,7 +58,7 @@
 
   function tickEdgeScroll() {
     const listEl = CS.ui && CS.ui.listEl;
-    if (!listEl) {
+    if (!scrollDrag || !listEl || !listEl.isConnected) {
       stopEdgeScroll();
       return;
     }

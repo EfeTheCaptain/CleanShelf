@@ -21,6 +21,12 @@ $failed = 0
 foreach ($step in $steps) {
     Write-Host "=== $($step.Name) ==="
     $stepArgs = $step.Args
+    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    if ($null -eq $npm) {
+        Write-Host 'npm not found; failing step'
+        $failed++
+        continue
+    }
     & npm @stepArgs
     $code = $LASTEXITCODE
     Write-Host "exit=$code"

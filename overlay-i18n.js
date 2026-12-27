@@ -79,16 +79,13 @@
       opt_relaxed: 'Relaxed (2 seconds after typing stops)',
       opt_data: 'Data',
       opt_data_hint:
-        'Export downloads all snippets. Replace overwrites everything. Merge checks for ID conflicts and updates or appends.',
+        'Export downloads stored snippets and folders. Replace overwrites all current snippets and folders with the file. Merge overwrites matching IDs and keeps other items.',
       opt_export: 'Export JSON',
       opt_import_replace: 'Import (Replace)',
       opt_import_merge: 'Import (Merge)',
       opt_language: 'Language',
       opt_english: 'English',
       opt_turkish: 'Turkish',
-      opt_keyboard_assist: 'Keyboard assist',
-      opt_kb_off: 'Off',
-      opt_kb_on: 'On',
       btn_move_up: 'Move up',
       btn_move_down: 'Move down',
       btn_minimum: 'Minimum',
@@ -134,6 +131,7 @@
       err_import_read: 'Import read failed',
       err_import_too_large: 'Import too large (>10MB). Use smaller file.',
       err_folder_exists: 'Folder already exists',
+      err_folder_reserved: 'That name is reserved. Choose another folder name.',
       prompt_new_folder: 'New folder name:',
       prompt_new_subfolder: 'New subfolder name:',
       prompt_rename_subfolder: 'Subfolder name:',
@@ -238,16 +236,13 @@
       opt_relaxed: 'Rahat (yazmayı bıraktıktan 2 saniye sonra)',
       opt_data: 'Veri',
       opt_data_hint:
-        'Dışa aktarma tüm parçacıkları indirir. Değiştir her şeyin üzerine yazar. Birleştir kimlik çakışmalarını kontrol eder ve günceller veya ekler.',
+        'Dışa aktar kayıtlı parçacık ve klasörleri indirir. Değiştir, mevcut tüm parçacık ve klasörlerin üzerine dosyayı yazar. Birleştir, aynı kimlikli öğelerin üzerine yazar, diğerlerini korur.',
       opt_export: 'JSON Dışa Aktar',
       opt_import_replace: 'İçe Aktar (Değiştir)',
       opt_import_merge: 'İçe Aktar (Birleştir)',
       opt_language: 'Dil',
       opt_english: 'İngilizce',
       opt_turkish: 'Türkçe',
-      opt_keyboard_assist: 'Klavye desteği',
-      opt_kb_off: 'Kapalı',
-      opt_kb_on: 'Açık',
       btn_move_up: 'Yukarı taşı',
       btn_move_down: 'Aşağı taşı',
       btn_minimum: 'Sadece başlık',
@@ -293,6 +288,7 @@
       err_import_read: 'İçe aktarma okuması başarısız',
       err_import_too_large: 'İçe aktarma çok büyük (>10MB). Daha küçük bir dosya kullanın.',
       err_folder_exists: 'Klasör zaten var',
+      err_folder_reserved: 'Bu ad ayrılmış. Başka bir klasör adı seçin.',
       prompt_new_folder: 'Yeni klasör adı:',
       prompt_new_subfolder: 'Yeni alt klasör adı:',
       prompt_rename_subfolder: 'Alt klasör adı:',
@@ -343,7 +339,7 @@
 
     if (params) {
       for (const k in params) {
-        str = str.replace(new RegExp(`{${k}}`, 'g'), params[k]);
+        str = str.replace(new RegExp(`{${k}}`, 'g'), () => String(params[k]));
       }
     }
     return str;

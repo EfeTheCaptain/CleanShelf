@@ -400,6 +400,35 @@
 
 - Fixed click-through: backdrop pointerdown stopPropagation() blocks clicks from leaking to the webpage when overlay is open
 
+## v1.2.28
+
+Round 2 data-safety hardening (no new features) and honest documentation. All changes are internal; public `CS.snippets` 19-forwarder surface unchanged.
+
+- Atomic two-key writes: `writeBoth` is the only two-key write (one `chrome.storage.local.set` so both snippet and folder keys land or neither — no partial state). Used by folder rename/delete/Undo, handleSave, and import.
+- `csStorageToastShown` single-error-toast protocol: `writeWithError` tags rethrown errors so callers skip a duplicate toast (one Save-failed toast max per failure).
+- `handleSave`: captured edit target, missing-target abort, and re-entrancy coalescing (`saveInFlight`/`saveFollowUp`) so rapid Save calls cannot create duplicate snippets.
+- `load()` failure behaviour: storage read/queue failure renders `load_failed` once, returns `null`, leaves `CS.state` caches untouched; no auto-retry loop; next explicit `load()` retries.
+- Folder rename/delete/Undo hardening: rename collision and reserved-name check (case-insensitive), delete snapshots actual-removed items for Undo, Undo id-dedupe and restores folder entry.
+- Import hardening: Stage 1 validation (non-string/empty folders, missing/empty/non-string/duplicate ids rejected before any confirm or write), `'Unfiled'` folders mapped to root, marker-overwrite re-link pass keeps children visible, orphan sweep, merge preserves `createdAt`/`sortOrder` when absent, Replace resets edit/drill state, cache committed at write resolve, no false success toast when post-write `load()` fails, 10MB guard, version mismatch warning-only.
+- Clipboard fallback: `<textarea>` appended inside closed shadow root (never light DOM).
+- Drafts: `flushDraft`/`clearDraft` return booleans; `close()` keeps host open with inputs intact on flush failure; page-exit flush (`beforeunload`/`pagehide`) remains best-effort.
+- Close/cleanup hardening: `isTrusted` guards on keydown/paste/beforeunload/pagehide, F-M shadow bubble stoppers, idempotent cleanup + MutationObserver host-disconnect liveness check, edge-rAF stop.
+- Build hardening: `build.js` writes both generated files or neither (`.tmp-*` + `.bak-*` staging with restore on rename failure); build gate verifies both outputs.
+- Sync `startEdit`/`cancelEdit` decision (D-4) kept: non-async, synchronous `.focus()`, `clearDraft` still cancels the draft timer synchronously. Import overwrite-by-id and warning-only version policy kept (F-D/F-I decisions unchanged).
+
+Residual risks (all accepted, documented in docs/SPEC.md and overlays.md):
+
+- R1 — Page observation/capture-listener visibility and DOM host control (F-M): overlay is in an ISOLATED world with a closed ShadowRoot, but a malicious page can still observe open/close timing, focus/pointer timing, read pre-registered capture events, hold clipboard permission, and hide/move/remove/spoof the host DOM. Not preventable from content-script DOM.
+- R2 — Multi-tab concurrent editing (F-N): no `chrome.storage.onChanged` listener; last writer wins across tabs. Editing assumed in one tab at a time.
+- R3 — `crypto.randomUUID` unavailable on insecure (non-HTTPS) origins: new snippet/subfolder creation can throw `TypeError` → one error toast, zero write; editing/renaming/deleting existing items unaffected (documented in SPEC; Debug `check_crypto` reports missing availability).
+- R4 — `persistSettings` records errors silently (no toast, no rethrow) — deliberate policy; change persists in-memory for the session and reverts to last persisted value on next load.
+- R5 — `ensureFocus` initial refocus window (~300ms after open): a click into the page or another shadow field within that window can be pulled back to the search input.
+- R6 — Unknown-version backup import is warning-only: no conversion attempted; malformed content is still rejected with an error toast. Back up before importing unknown-version backups.
+
+The v1.2.27 3E affected-area items received blanket user browser confirmation on 2026-12-15 per docs/LOG.md; the v1.2.27 entry below is unchanged for that history.
+
+Verification: static checks (eslint/tsc/prettier), `node build.js --check`, mock harnesses and an independent reviewer pass. NOT browser-verified per item in this slice — not battle-tested. v1.2.26 bundle/individual browser parity and missing/corrupt bundle behavior remain unverified.
+
 ## v1.2.27
 
 Post-final-test fixes (slice 3E, Feature F3), from the user's combined browser test of v1.2.26:

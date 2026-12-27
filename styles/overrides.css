@@ -112,10 +112,6 @@
   flex: 0 0 auto;
 }
 
-.cs-subfolder-kb {
-  flex: 0 0 auto;
-}
-
 .cs-subfolder-items {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -136,10 +132,6 @@
 .cs-drop-after {
   border-bottom: 3px solid var(--cs-accent) !important;
   margin-bottom: -3px;
-}
-
-.cs-item.cs-dragging {
-  opacity: 0.4;
 }
 
 /* Keyboard-assist up/down buttons in subfolder header */
